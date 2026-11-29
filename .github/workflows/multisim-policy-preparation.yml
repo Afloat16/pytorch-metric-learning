@@ -1,0 +1,27 @@
+name: MultiSimilarity policy preparation
+on:
+  push:
+    branches: [validation/multisim-policy-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 70e58351fedc18eac2c0677c23298765de763718
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install the locked policy release
+        run: ./code-polishyw setup
+      - name: Read exact workflow guidance and capture the numerical task scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./code-polishyw docs read agent-workflows
+          ./code-polishyw task-start --module numerics --format json
+      - name: Review unchanged dependencies
+        run: ./code-polishyw dependency-review --base 70e58351fedc18eac2c0677c23298765de763718
