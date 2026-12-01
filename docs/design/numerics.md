@@ -5,6 +5,30 @@ and pair/triplet conversion. These mutually dependent building blocks form one
 policy boundary. They must not depend on training, dataset downloading,
 retrieval backends, or distributed process management.
 
+## Histogram pairs and density accumulation
+
+HistogramLoss depends only on the distinct unordered pairs in valid triplets.
+Enumerating every positive-negative combination first creates cubic storage for
+a quadratic result. Select positive pairs whose anchors have a negative and
+negative pairs whose anchors have a positive, then deduplicate those pairs.
+Anchor-presence masks keep selection linear in the supplied pairs. Explicit
+triplets retain their two pair sets; pair tuples with disjoint anchors still
+produce an empty objective. An exhaustive small reference covers those cases,
+duplicates, reversed pairs, and singleton labels with values and gradients.
+
+HistogramLoss normalizes pair counts into probabilities only after accumulating
+the interpolation weights. A batch of 601 embeddings can supply 90,000 distinct
+mined negative pairs, whose raw bin count exceeds float16 although the loss is
+bounded by one. Interpolation and accumulation therefore use float32 for
+float16/bfloat16 similarities; normalized densities retain the input dtype.
+Float64 similarities keep their precision when locating bins and interpolating.
+The regression uses actual two-dimensional embeddings with positive similarity
+one quarter and negative similarity one eighth. For four bins its independent
+closed-form objective is `1 - 2p + 4pn`, approximately five eighths. Large and
+small pair sets check values and embedding gradients across all four dtypes.
+Float16 pair gradients are subnormal in the large case, so their accumulated
+embedding gradient is compared within one percent of the double reference.
+
 ## Tensor contracts
 
 Embeddings have shape `(batch, dimensions)`. Label equality defines positive

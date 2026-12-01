@@ -50,14 +50,24 @@ class HistogramLoss(BaseMetricLossFunction):
     ) -> LossDict:
         _common.labels_or_indices_tuple_required(labels, indices_tuple)
         _common.ref_not_supported(ref_emb)
-        anchor_idx, positive_idx, negative_idx = indexing.convert_to_triplets(
-            indices_tuple, labels, ref_labels, t_per_anchor="all"
+        a1, positive_idx, a2, negative_idx = indexing.convert_to_pairs(
+            indices_tuple, labels, ref_labels
         )
-        if len(anchor_idx) == 0:
+        positive_anchors = torch.zeros(
+            len(embeddings), dtype=torch.bool, device=embeddings.device
+        )
+        negative_anchors = torch.zeros_like(positive_anchors)
+        positive_anchors[a1] = True
+        negative_anchors[a2] = True
+        keep_positive = negative_anchors[a1]
+        keep_negative = positive_anchors[a2]
+        a1, positive_idx = a1[keep_positive], positive_idx[keep_positive]
+        a2, negative_idx = a2[keep_negative], negative_idx[keep_negative]
+        if len(a1) == 0:
             return {}
         mat = _common.resolve_matrix(self.distance, embeddings, None, mat)
-        ap_dists = mat[_unique_pairs(anchor_idx, positive_idx)]
-        an_dists = mat[_unique_pairs(anchor_idx, negative_idx)]
+        ap_dists = mat[_unique_pairs(a1, positive_idx)]
+        an_dists = mat[_unique_pairs(a2, negative_idx)]
         p_pos = self.compute_density(ap_dists)
         phi = torch.cumsum(p_pos, dim=0)
         p_neg = self.compute_density(an_dists)
@@ -65,15 +75,17 @@ class HistogramLoss(BaseMetricLossFunction):
 
     def compute_density(self, distances: Tensor) -> Tensor:
         size = distances.size(0)
-        distances = distances.clamp(-1, 1)
-        r_star = torch.floor((distances.float() + 1) / self.delta).to(dtype=torch.long)
+        output_dtype = distances.dtype
+        distances = distances.to(_common.accumulation_dtype(output_dtype)).clamp(-1, 1)
+        positions = (distances + 1) / self.delta
+        r_star = torch.floor(positions).to(dtype=torch.long)
         r_star = r_star.clamp(0, self.num_bins - 1)
-        delta_ijr_a = (distances + 1 - r_star * self.delta) / self.delta
-        delta_ijr_b = ((r_star + 1) * self.delta - 1 - distances) / self.delta
+        delta_ijr_a = positions - r_star
+        delta_ijr_b = 1 - delta_ijr_a
         density = distances.new_zeros(self.num_bins + 1)
-        density.scatter_add_(0, r_star + 1, delta_ijr_a.to(dtype=distances.dtype))
-        density.scatter_add_(0, r_star, delta_ijr_b.to(dtype=distances.dtype))
-        return density / size
+        density.scatter_add_(0, r_star + 1, delta_ijr_a)
+        density.scatter_add_(0, r_star, delta_ijr_b)
+        return (density / size).to(output_dtype)
 
     def default_distance(self) -> BaseDistance:
         return CosineSimilarity()

@@ -26,10 +26,14 @@ $$
 
 Here $s_{ij}$ is the cosine similarity of pair $(i, j)$, $\mathcal{S}^+$ and $\mathcal{S}^-$ are the sets of positive and negative pairs, $B$ is `num_bins`, $t_r = -1 + r\Delta$ for $r = 0, \ldots, B$ are the nodes of $[-1, 1]$ with spacing $\Delta = 2 / B$, and $p^\pm$ are the linearly interpolated histograms of positive and negative similarities. The loss estimates the probability that a random negative pair is more similar than a random positive pair.
 
-**Implementation notes**: Pairs come from all triplets of the batch, or from
-the supplied `indices_tuple`. Each unordered pair is counted once, so duplicate
-pairs from triplet enumeration do not change the histograms. Similarities must
+**Implementation notes**: Pairs come from the batch or the supplied
+`indices_tuple`, retaining only anchors with both a positive and a negative.
+Each unordered pair is counted once. This gives the same pair sets as expanding
+all triplets, without materializing their Cartesian product. Similarities must
 lie in $[-1, 1]$. Similarities are clamped to $[-1, 1]$, so identical or opposite embeddings fall in the end bins.
+Interpolation and raw histogram counts use float32 for float16/bfloat16 inputs,
+then normalized densities return to the similarity dtype. This keeps large
+pair sets from overflowing before their counts become probabilities.
 
 **Example**:
 

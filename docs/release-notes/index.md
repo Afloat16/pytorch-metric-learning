@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- Avoid materializing all triplets in HistogramLoss before extracting its
+  distinct pairs. Preserve mined selection and keep large float16 pair sets
+  finite by widening raw histogram counts before probability normalization.
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)
