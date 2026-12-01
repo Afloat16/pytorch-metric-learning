@@ -661,6 +661,18 @@ tied group to the first member's suffix, which keeps equal distances together as
 in `S_ij` requires. Evaluating each denominator separately would cost `O(N^3)`, as the
 authors' code does.
 
+Before temperature scaling, subtract the largest retained score in each row.
+That constant cancels between every numerator and its denominator, including
+tied target distances. Keeping it in `logcumsumexp` otherwise rounds away the
+log-count increments and corrupts its backward calculation: equal float32
+scores of large magnitude can give zero loss with large spurious gradients.
+The shift is detached, since its derivative cancels from the objective, and
+self-comparisons are removed first so their zero distance cannot prevent the
+cancellation. A separate reference set keeps every column. Centering before
+division also avoids overflowing a common finite offset at small temperatures.
+This treats common offsets; suffixes with a large internal score spread still
+have the working dtype's precision limits.
+
 Targets are not cast to the embedding dtype, unlike most label handling here, because
 order is the whole objective, and target distances are computed in float64 for the same
 reason. Keeping targets in their own dtype is not enough: `|y_i - y_j|` and the L1 sum

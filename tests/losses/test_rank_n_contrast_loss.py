@@ -43,6 +43,157 @@ def tensor(values, dtype=torch.float64):
     return torch.tensor(values, dtype=dtype, device=TEST_DEVICE)
 
 
+def relative_rank_objective(mat, targets, references, temperature, sign, self_search):
+    similarities = sign * mat
+    anchors = []
+    for anchor, target in enumerate(targets.tolist()):
+        terms = []
+        for positive, reference in enumerate(references.tolist()):
+            if self_search and anchor == positive:
+                continue
+            gap = abs(target - reference)
+            kept = [
+                index
+                for index, value in enumerate(references.tolist())
+                if not (self_search and anchor == index) and abs(target - value) >= gap
+            ]
+            relative = similarities[anchor, kept] - similarities[anchor, positive]
+            terms.append(torch.logsumexp(relative / temperature, dim=0))
+        anchors.append(torch.stack(terms).mean())
+    return torch.stack(anchors).mean()
+
+
+def assert_shifted_ranks(mat, targets, references, temperature, inverted, self_search):
+    distance = (
+        distances.DotProductSimilarity()
+        if inverted
+        else distances.LpDistance(normalize_embeddings=False)
+    )
+    model = losses.RankNContrastLoss(temperature=temperature, distance=distance)
+
+    def compute(values):
+        embeddings = values.new_zeros(len(targets), 2)
+        ref_emb = None if self_search else values.new_zeros(len(references), 2)
+        ref_labels = None if self_search else references
+        return model(
+            embeddings, targets, ref_emb=ref_emb, ref_labels=ref_labels, mat=values
+        )
+
+    actual = helpers.assert_matches_float64(
+        compute,
+        lambda values: relative_rank_objective(
+            values, targets, references, temperature, 1 if inverted else -1, self_search
+        ),
+        (mat,),
+        mat.dtype,
+    )
+    assert actual.dtype == mat.dtype
+
+
+@pytest.mark.parametrize(
+    "dtype,shift,temperature",
+    [
+        (torch.float16, 32768, 0.01),
+        (torch.bfloat16, 2**28, 2.0),
+        (torch.float32, 2**26, 2.0),
+        (torch.float64, 2**55, 2.0),
+    ],
+)
+@pytest.mark.parametrize("self_search", [False, True])
+@pytest.mark.parametrize("inverted", [False, True])
+@pytest.mark.parametrize("all_tied", [False, True])
+def test_common_row_offsets_preserve_rank_values_and_gradients(
+    dtype, shift, temperature, self_search, inverted, all_tied
+):
+    references = tensor([1.0] * 4 if all_tied else [0.0, 1.0, 1.0, 3.0])
+    targets = references if self_search else references[:3]
+    offsets = tensor([shift, shift / 2, shift / 4, shift], dtype)[: len(targets)]
+    mat = offsets.unsqueeze(1).expand(-1, 4).clone()
+    if self_search and not inverted:
+        mat.fill_diagonal_(0)
+    assert_shifted_ranks(mat, targets, references, temperature, inverted, self_search)
+
+
+@pytest.mark.parametrize(
+    "dtype,shift", [(torch.float32, 2**20), (torch.float64, 2**48)]
+)
+@pytest.mark.parametrize("self_search", [False, True])
+@pytest.mark.parametrize("inverted", [False, True])
+def test_varied_scores_keep_relative_ranks_under_a_common_offset(
+    dtype, shift, self_search, inverted
+):
+    references = tensor([0.0, 1.0, 1.0, 3.0])
+    targets = references if self_search else references[:3]
+    pattern = tensor(
+        [
+            [0.0, 0.25, 0.5, 0.75],
+            [0.75, 0.0, 0.25, 0.5],
+            [0.25, 0.5, 0.0, 0.75],
+            [0.5, 0.75, 0.25, 0.0],
+        ],
+        dtype,
+    )[: len(targets)]
+    mat = pattern + shift
+    if self_search and not inverted:
+        mat.fill_diagonal_(0)
+    assert_shifted_ranks(mat, targets, references, 0.1, inverted, self_search)
+
+
+@pytest.mark.parametrize(
+    "dtype,scale", [(torch.float32, 1.0), (torch.float32, 1e8), (torch.float64, 1e16)]
+)
+def test_unnormalized_regression_embeddings_keep_loss_and_gradient(dtype, scale):
+    embeddings = (
+        tensor([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]], dtype) * scale
+    )
+    targets = tensor([-3.0, -1.0, 1.0, 3.0])
+    model = losses.RankNContrastLoss()
+    helpers.assert_matches_float64(
+        lambda values: model(values, targets),
+        lambda values: relative_rank_objective(
+            torch.cdist(values, values), targets, targets, 2.0, -1, True
+        ),
+        (embeddings,),
+        dtype,
+    )
+
+
+def test_common_finite_scores_do_not_overflow_during_temperature_scaling():
+    mat = tensor([[2e38, 2e38, 2e38]], torch.float32)
+    targets = tensor([0.0])
+    references = tensor([1.0, 2.0, 3.0])
+    assert_shifted_ranks(mat, targets, references, 0.1, False, False)
+
+
+@pytest.mark.parametrize(
+    "embedding_dtype,matrix_dtype",
+    [(torch.float16, torch.float32), (torch.float32, torch.float64)],
+)
+def test_score_shifts_preserve_caller_matrix_precision(embedding_dtype, matrix_dtype):
+    embeddings = torch.zeros(2, 3, device=TEST_DEVICE, dtype=embedding_dtype)
+    ref_emb = torch.zeros(4, 3, device=TEST_DEVICE, dtype=embedding_dtype)
+    targets = tensor([0.0, 1.0])
+    references = tensor([0.0, 1.0, 1.0, 3.0])
+    shift = 2**20 if matrix_dtype == torch.float32 else 2**48
+    mat = (
+        tensor([[0.0, 0.25, 0.5, 0.75], [0.75, 0.0, 0.25, 0.5]], matrix_dtype) + shift
+    ).requires_grad_()
+    before = mat.detach().clone()
+    version = mat._version
+    exact = mat.detach().double().requires_grad_()
+    expected = relative_rank_objective(exact, targets, references, 0.1, -1, False)
+    actual = losses.RankNContrastLoss(temperature=0.1)(
+        embeddings, targets, ref_emb=ref_emb, ref_labels=references, mat=mat
+    )
+    actual.backward()
+    expected.backward()
+    helpers.assert_close(actual, expected, matrix_dtype)
+    helpers.assert_close(mat.grad, exact.grad, matrix_dtype)
+    assert actual.dtype == torch.promote_types(embedding_dtype, matrix_dtype)
+    assert mat._version == version
+    torch.testing.assert_close(mat.detach(), before, rtol=0, atol=0)
+
+
 CASES = {
     "distinct": [0.5, 3.0, 1.0, 7.0, 2.0, 9.0, 4.5],
     "tied-distances": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],

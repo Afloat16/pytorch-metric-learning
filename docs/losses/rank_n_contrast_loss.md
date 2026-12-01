@@ -50,7 +50,13 @@ sample's denominator holds all others.
 target distance, computed once with `logcumsumexp`, so one forward pass costs
 $O(N^2 \log N)$ time rather than the $O(N^3)$ of evaluating each denominator. Peak memory
 is proportional to the distance matrix. float16 and bfloat16 embeddings accumulate in
-float32. With a similarity distance, $s$ is its value. A batch with no other sample gives
+float32. Each row's largest retained score is subtracted before temperature scaling.
+The objective is invariant to this common offset; removing it keeps the log-denominator
+increments and gradients representable when the scores share a large magnitude, and
+avoids overflow from scaling that offset. This does not recover score differences
+already rounded out of the input matrix or eliminate precision limits from a large
+spread within a row. With a similarity distance, $s$ is its value. A batch with no other
+sample gives
 a differentiable zero. `indices_tuple` raises `ValueError`, because every sample is both
 a positive and a negative at different ranks.
 

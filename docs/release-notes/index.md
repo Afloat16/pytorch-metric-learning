@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- `RankNContrastLoss` removes common per-row score offsets before temperature
+  scaling, preserving its values and training gradients when unnormalized
+  distances or supplied similarities have a large common magnitude.
+
+## Released versions
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)
