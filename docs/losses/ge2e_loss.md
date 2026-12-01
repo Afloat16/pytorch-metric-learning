@@ -51,7 +51,9 @@ $b$ cancels in the softmax variant, so it receives a zero gradient there. float1
 bfloat16 sums accumulate in float32.
 The softmax variant omits the shared bias from its logits and uses stable cross
 entropy, preserving the loss and gradients even when the bias or common score is
-large. The contrast variant retains its dependence on the bias.
+large. The contrast variant retains its dependence on the bias and evaluates
+the positive penalty as $\sigma(-S_{ji,j})$. This equals $1 - \sigma(S_{ji,j})$
+without losing small penalties and gradients when the positive score is large.
 
 The loss takes `labels` only. `indices_tuple` and `ref_emb` raise `ValueError`.
 

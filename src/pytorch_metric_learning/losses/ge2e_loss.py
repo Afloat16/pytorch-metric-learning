@@ -74,7 +74,7 @@ class GE2ELoss(BaseMetricLossFunction):
             scores = scores + b
             others = scores.scatter(1, own_class, -torch.inf)
             hardest = others.amax(dim=1)
-            loss = 1 - torch.sigmoid(own_scores) + torch.sigmoid(hardest)
+            loss = torch.sigmoid(-own_scores) + torch.sigmoid(hardest)
         return {"loss": {"losses": loss.to(mat.dtype), "indices": rows}}
 
     def default_distance(self) -> BaseDistance:

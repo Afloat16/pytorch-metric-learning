@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+- `GE2ELoss(variant="contrast")` preserves small positive penalties and their
+  embedding, scale, and bias gradients for confident same-class scores.
+
+## Releases
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)

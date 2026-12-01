@@ -614,6 +614,12 @@ subtracts the row maximum before evaluating log probabilities, retaining the
 loss even when a large scale gives every class the same large score. A zero
 multiple of `b` retains its documented zero gradient and optimizer connection.
 The contrast variant keeps the bias because it changes both sigmoid terms.
+Its positive penalty uses `sigmoid(-score)`: subtracting `sigmoid(score)`
+from one discards the penalty and its gradient once the sigmoid rounds to one.
+For example, an own-class cosine of 0.8 at scale 25 has a positive penalty near
+`2e-9`, which remains representable in float32 even though `sigmoid(20)` is
+already one. Negating the score preserves equation 7 and its dependence on the
+embedding, scale, and bias without changing the hardest-negative term.
 
 ## Center loss
 

@@ -2,6 +2,7 @@ import math
 import unittest
 from typing import Any, cast
 
+import pytest
 import torch
 
 from pytorch_metric_learning import distances, losses
@@ -56,6 +57,55 @@ CASES = {
     "unsorted": [2, 0, 1, 1, 0, 2, 1],
     "with-singleton": [0, 0, 0, 1, 1, 2],
 }
+
+
+@pytest.mark.parametrize(
+    "dtype,scale,rtol",
+    [
+        (torch.float16, 4.0, 0.02),
+        (torch.bfloat16, 25.0, 0.1),
+        (torch.float32, 25.0, 1e-5),
+        (torch.float64, 60.0, 1e-11),
+    ],
+)
+@pytest.mark.parametrize("bias", [-2.0, 0.0, 2.0])
+def test_contrast_keeps_confident_positive_penalties(dtype, scale, rtol, bias):
+    embeddings = torch.tensor(
+        [[3.0, 1.0], [3.0, -1.0], [-3.0, 1.0], [-3.0, -1.0]],
+        dtype=dtype,
+        device=TEST_DEVICE,
+        requires_grad=True,
+    )
+    labels = torch.tensor([0, 0, 1, 1], device=TEST_DEVICE)
+    loss = ge2e("contrast", dtype, init_w=scale, init_b=bias)
+    reference = embeddings.detach().double().requires_grad_()
+    raw_scale = loss.raw_w.detach().double().requires_grad_()
+    reference_bias = loss.b.detach().double().requires_grad_()
+    vectors = unit(reference)
+    reference_scale = torch.log1p(torch.exp(raw_scale))
+    terms = []
+    for row in range(4):
+        own = reference_scale * vectors[row].dot(vectors[row ^ 1]) + reference_bias
+        other = vectors[2:] if row < 2 else vectors[:2]
+        negative = (
+            reference_scale * vectors[row].dot(unit(other.mean(dim=0))) + reference_bias
+        )
+        positive_exp = torch.exp(-own)
+        negative_exp = torch.exp(negative)
+        terms.append(
+            positive_exp / (1 + positive_exp) + negative_exp / (1 + negative_exp)
+        )
+    expected = torch.stack(terms).mean()
+    expected_gradients = torch.autograd.grad(
+        expected, (reference, raw_scale, reference_bias)
+    )
+    actual = loss(embeddings, labels)
+    actual_gradients = torch.autograd.grad(actual, (embeddings, loss.raw_w, loss.b))
+    assert actual.dtype == dtype
+    torch.testing.assert_close(actual.double(), expected, rtol=rtol, atol=0)
+    for observed, target in zip(actual_gradients, expected_gradients, strict=True):
+        assert target.abs().max() > 0
+        torch.testing.assert_close(observed.double(), target, rtol=rtol, atol=0)
 
 
 class TestGE2ELoss(unittest.TestCase):
