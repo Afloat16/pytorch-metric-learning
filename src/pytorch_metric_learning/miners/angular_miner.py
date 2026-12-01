@@ -37,12 +37,22 @@ class AngularMiner(BaseMiner):
         reference, _ = _common.resolve_reference(
             embeddings, labels, ref_emb, ref_labels
         )
-        anchors = self.distance.normalize(embeddings[anchor_idx])
-        positives = self.distance.normalize(reference[positive_idx])
-        negatives = self.distance.normalize(reference[negative_idx])
-        centers = (anchors + positives) / 2
-        ap_dist = torch.linalg.vector_norm(anchors - positives, dim=1)
-        nc_dist = torch.linalg.vector_norm(negatives - centers, dim=1)
-        angles = torch.atan(ap_dist / (2 * nc_dist))
-        keep = angles > math.radians(self.alpha)
+        query_rows, query_indices = torch.unique(anchor_idx, return_inverse=True)
+        reference_rows, reference_indices = torch.unique(
+            torch.cat((positive_idx, negative_idx)), return_inverse=True
+        )
+        positive_indices, negative_indices = reference_indices.chunk(2)
+        queries = self.distance.normalize(embeddings[query_rows])
+        references = self.distance.normalize(reference[reference_rows])
+        keep = torch.empty_like(anchor_idx, dtype=torch.bool)
+        for start in range(0, len(anchor_idx), 8192):
+            rows = slice(start, start + 8192)
+            anchors = queries[query_indices[rows]]
+            positives = references[positive_indices[rows]]
+            negatives = references[negative_indices[rows]]
+            centers = (anchors + positives) / 2
+            ap_dist = torch.linalg.vector_norm(anchors - positives, dim=1)
+            nc_dist = torch.linalg.vector_norm(negatives - centers, dim=1)
+            angles = torch.atan(ap_dist / (2 * nc_dist))
+            keep[rows] = angles > math.radians(self.alpha)
         return TripletIndices(anchor_idx[keep], positive_idx[keep], negative_idx[keep])

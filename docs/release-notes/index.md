@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- `AngularMiner` reuses normalized input rows and computes triplet angles in
+  bounded chunks, reducing temporary feature memory for large candidate sets
+  while preserving candidate order, repeated triplets, and angle thresholds.
+
+## Released versions
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)

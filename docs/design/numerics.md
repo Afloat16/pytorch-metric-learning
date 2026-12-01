@@ -436,6 +436,26 @@ a loss receives, not the miner's own candidate enumeration. `triplets_per_anchor
 triplet losses stays, because it draws from labels without a miner and has different
 semantics.
 
+## Angular mining feature storage
+
+AngularMiner formerly normalized three feature rows for every candidate triplet
+and retained full candidate-by-dimension tensors for the angular geometry.
+Deduplicate query and reference row indices before normalization, then map those
+rows back to candidates in blocks of at most 8192. Only used input rows are
+normalized, so a sparse candidate tuple does not cause work over unused rows of
+a large input. The index maps and final mask retain candidate order and repeated
+triplets; `tuples_per_anchor` still applies after the same angular selection.
+
+Keep the direct midpoint, vector norms, and atan calculation in their existing
+dtypes. Replacing the geometry with squared dot-product identities could lose
+small differences near coincident points. Normalization keeps its original
+epsilon and row-wise behavior. Feature storage now depends on used input rows
+and one geometry block, while candidate enumeration and index maps still scale
+with the number of triplets. Scalar geometric references cover values around
+strict thresholds, zero and tiny rows, rectangular references, and arbitrary
+candidate order. A feature-allocation budget demonstrates the removed large
+intermediate without changing which candidates are considered.
+
 ## Anchor-batched gradients
 
 Issue #586 asked for loss batching as a utility. A loss cannot do this from inside

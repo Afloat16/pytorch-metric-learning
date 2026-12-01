@@ -178,6 +178,11 @@ miners.AngularMiner(alpha=20, *, distance=None, tuples_per_anchor=None)
   `alpha` of [AngularLoss](losses/angular_loss.md#angularloss).
 
 Embeddings are L2-normalized before angles are computed, as in AngularLoss.
+Normalization is shared by candidates that use the same input row, and angles
+are computed in bounded chunks. This limits the temporary feature tensors used
+by large candidate sets while preserving tuple order, repeated candidates, and
+the strict angle threshold. Candidate indices and returned triplets are still
+materialized, so their memory grows with the number of candidates.
 
 **Default distance**:
 
