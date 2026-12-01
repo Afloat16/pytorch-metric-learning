@@ -5,6 +5,22 @@ and pair/triplet conversion. These mutually dependent building blocks form one
 policy boundary. They must not depend on training, dataset downloading,
 retrieval backends, or distributed process management.
 
+## Supervised contrastive probabilities
+
+SupCon centers each anchor's selected scores before temperature scaling and
+evaluates low-precision log-probabilities in float32. Subtracting the original
+large score from its log-sum-exp can round a small positive loss to zero;
+AvgNonZeroReducer then removes its learning signal entirely. Ignore unselected
+scores when choosing the shift, and use zero for rows without selected pairs.
+The maximum contributes an exact one to the partition; sum the remaining
+exponentials before `log1p` so rounding `1 + small_probability` does not erase
+the loss. Keep the shift in the gradient graph, and make its own centered entry
+an exact zero. This avoids subtracting gradients near one when the maximum is
+the only positive.
+The loss retains the input matrix dtype after averaging positive log-probabilities.
+Closed-form tests cover ordinary orthogonal class embeddings, common matrix
+offsets, both distance directions, and their embedding or matrix gradients.
+
 ## Tensor contracts
 
 Embeddings have shape `(batch, dimensions)`. Label equality defines positive

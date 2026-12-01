@@ -23,6 +23,12 @@ without positives has no loss term, so any reducer averages only anchors with
 positives. The default reducer averages over the anchors with a positive loss
 instead of summing as the paper does. With a distance where smaller means
 closer, the logits are negated distances.
+Selected scores are centered per anchor before temperature scaling, with
+float32 arithmetic for float16 and bfloat16 matrices. This preserves small
+positive losses and their gradients instead of rounding the log-probability
+subtraction to zero. The largest selected exponential contributes an exact one;
+the other exponentials enter through `log1p`, retaining small probabilities.
+Per-anchor losses retain the matrix dtype.
 
 **Paper settings**: The paper sums the per-anchor losses; the default reducer
 averages the positive ones. Pass `reducer=reducers.SumReducer()` for the

@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- Preserve small positive SupConLoss values and gradients by centering selected
+  scores and widening low-precision probability arithmetic.
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)

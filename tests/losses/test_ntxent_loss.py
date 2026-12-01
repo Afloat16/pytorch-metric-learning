@@ -1,3 +1,4 @@
+import math
 import unittest
 from functools import partial
 
@@ -17,6 +18,88 @@ from .utils import get_pair_embeddings_with_ref
 
 
 class TestNTXentLoss(unittest.TestCase):
+    def test_supcon_keeps_easy_positive_learning_signal(self):
+        labels = torch.tensor([0, 0, 1, 1], device=TEST_DEVICE)
+        cases = [(dtype, 0.1) for dtype in (*TEST_DTYPES, torch.bfloat16)]
+        cases += [(dtype, 0.05) for dtype in (torch.float32, torch.float64)]
+        for dtype, temperature in cases:
+            with self.subTest(dtype=dtype, temperature=temperature):
+                negative_weight = math.exp(-1 / temperature)
+                probability = negative_weight / (1 + 2 * negative_weight)
+                embeddings = torch.tensor(
+                    [[1, 0], [1, 0], [0, 1], [0, 1]],
+                    dtype=dtype,
+                    device=TEST_DEVICE,
+                    requires_grad=True,
+                )
+                loss = SupConLoss(temperature)(embeddings, labels)
+                expected = torch.tensor(
+                    math.log1p(2 * negative_weight),
+                    dtype=torch.float64,
+                    device=TEST_DEVICE,
+                )
+                gradient = torch.tensor(
+                    [[0, 1], [0, 1], [1, 0], [1, 0]],
+                    dtype=torch.float64,
+                    device=TEST_DEVICE,
+                ) * (probability / temperature)
+                rtol = {
+                    torch.float16: 2e-3,
+                    torch.bfloat16: 1e-2,
+                    torch.float32: 1e-5,
+                    torch.float64: 1e-10,
+                }[dtype]
+                self.assertEqual(loss.dtype, dtype)
+                torch.testing.assert_close(loss.double(), expected, rtol=rtol, atol=0)
+                torch.testing.assert_close(
+                    torch.autograd.grad(loss, embeddings)[0].double(),
+                    gradient,
+                    rtol=rtol,
+                    atol=0,
+                )
+
+    def test_supcon_matrix_offsets_preserve_loss_and_gradient(self):
+        labels = torch.tensor([0, 0, 1, 1], device=TEST_DEVICE)
+        positives = labels[:, None] == labels[None, :]
+        positives.fill_diagonal_(False)
+        negative_probability = math.exp(-10) / (1 + 2 * math.exp(-10))
+        expected_gradient = torch.full(
+            (4, 4),
+            10 * negative_probability / 4,
+            dtype=torch.float64,
+            device=TEST_DEVICE,
+        )
+        expected_gradient[positives] *= -2
+        expected_gradient.fill_diagonal_(0)
+        for dtype, offset in (
+            (torch.float16, 64),
+            (torch.bfloat16, 64),
+            (torch.float32, 1e6),
+            (torch.float64, 1e12),
+        ):
+            for distance in (DotProductSimilarity(), LpDistance()):
+                with self.subTest(dtype=dtype, distance=type(distance).__name__):
+                    sign = 1 if distance.is_inverted else -1
+                    mat = positives.to(dtype) + offset
+                    mat.fill_diagonal_(offset + 100)
+                    mat = (sign * mat).requires_grad_()
+                    embeddings = torch.zeros(4, 2, dtype=dtype, device=TEST_DEVICE)
+                    loss = SupConLoss(distance=distance)(embeddings, labels, mat=mat)
+                    expected = mat.new_tensor(math.log1p(2 * math.exp(-10)))
+                    rtol = {
+                        torch.float16: 2e-3,
+                        torch.bfloat16: 1e-2,
+                        torch.float32: 1e-5,
+                        torch.float64: 1e-10,
+                    }[dtype]
+                    torch.testing.assert_close(loss, expected, rtol=rtol, atol=0)
+                    torch.testing.assert_close(
+                        torch.autograd.grad(loss, mat)[0].double(),
+                        sign * expected_gradient,
+                        rtol=rtol,
+                        atol=0,
+                    )
+
     def test_ntxent_loss(self):
         torch.manual_seed(5430)
         for dtype in TEST_DTYPES:

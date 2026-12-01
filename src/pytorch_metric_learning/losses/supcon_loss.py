@@ -21,17 +21,27 @@ class SupConLoss(GenericPairLoss):
 
     def pair_loss(self, mat: Tensor, pairs: PairIndices) -> LossDict:
         pos_mask, neg_mask = self.pair_masks(mat, pairs)
+        result_dtype = mat.dtype
+        mat = mat.to(_common.accumulation_dtype(mat.dtype))
         if not self.distance.is_inverted:
             mat = -mat
-        mat = mat / self.temperature
-        denominator = _common.logsumexp(
-            mat, keep_mask=pos_mask | neg_mask, add_one=False, dim=1
+        keep = pos_mask | neg_mask
+        shift, maximum = mat.masked_fill(~keep, -torch.inf).max(dim=1, keepdim=True)
+        shift = torch.where(keep.any(dim=1, keepdim=True), shift, 0)
+        mat = _common.shifted_division(mat, shift, self.temperature)
+        mat = mat.scatter(1, maximum, 0)
+        remaining = keep.scatter(1, maximum, False)
+        denominator = torch.log1p(
+            mat.masked_fill(~remaining, -torch.inf).exp().sum(dim=1, keepdim=True)
         )
         log_prob = mat - denominator
         positives = pos_mask.sum(dim=1)
         rows = torch.where(positives > 0)[0]
-        mean_log_prob_pos = (pos_mask * log_prob).sum(dim=1)[rows] / positives[rows]
-        return {"loss": {"losses": -mean_log_prob_pos, "indices": rows}}
+        mean_log_prob_pos = log_prob.masked_fill(~pos_mask, 0).sum(dim=1)[rows]
+        mean_log_prob_pos = mean_log_prob_pos / positives[rows]
+        return {
+            "loss": {"losses": (-mean_log_prob_pos).to(result_dtype), "indices": rows}
+        }
 
     def default_reducer(self) -> BaseReducer:
         return AvgNonZeroReducer()
