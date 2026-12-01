@@ -28,6 +28,11 @@ where the product $h_q^+ H_q^+$ or $H_q$ is zero contribute 0. With an
 `indices_tuple`, each query's loss is multiplied by its
 [miner weight](../losses.md#miner-weights).
 
+For float16 and bfloat16 inputs, soft histograms and their cumulative products
+are computed in float32 so concentrated positive batches do not overflow before
+normalization. Per-query losses retain the promoted embedding and distance-matrix
+dtype, including the precision of a caller-supplied `mat`.
+
 **Example**:
 
 ```python

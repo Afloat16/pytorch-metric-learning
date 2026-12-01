@@ -5,6 +5,18 @@ and pair/triplet conversion. These mutually dependent building blocks form one
 policy boundary. They must not depend on training, dataset downloading,
 retrieval backends, or distributed process management.
 
+## FastAP histogram accumulation
+
+Soft-bin counts grow with the positive set, and their product with cumulative
+counts can exceed float16 before normalization. A batch with two classes of 320
+items gives an infinite loss for positive distance 0.125 and negative distance
+1.375 with four bins, although its exact loss is about 0.04817. Widen the resolved
+matrix before constructing bins, weights, and counts. Preserve float64 matrices
+and the existing promoted output dtype; each normalized per-query loss remains
+bounded. Closed-form values and per-pair derivatives cover both low-precision
+types and float32/float64 controls without relying on the production histogram
+calculation.
+
 ## Tensor contracts
 
 Embeddings have shape `(batch, dimensions)`. Label equality defines positive

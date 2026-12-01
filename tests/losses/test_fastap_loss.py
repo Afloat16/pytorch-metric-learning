@@ -1,5 +1,6 @@
 import unittest
 
+import pytest
 import torch
 
 from pytorch_metric_learning.losses import FastAPLoss
@@ -75,3 +76,54 @@ class TestFastAPLoss(unittest.TestCase):
 
             with self.assertRaises(ValueError):
                 loss_func(embeddings, labels, ref_emb=ref_emb, ref_labels=ref_labels)
+
+
+@pytest.mark.parametrize(
+    ("dtype", "embedding_dtype"),
+    [
+        (torch.float16, torch.float16),
+        (torch.bfloat16, torch.bfloat16),
+        (torch.float32, torch.float32),
+        (torch.float64, torch.float64),
+        (torch.float64, torch.float16),
+        (torch.float32, torch.float64),
+    ],
+)
+@pytest.mark.parametrize("class_size", [4, 320])
+def test_fast_ap_histogram_products_match_closed_form(
+    dtype, embedding_dtype, class_size
+):
+    labels = torch.arange(2).repeat_interleave(class_size)
+    same = labels[:, None] == labels[None, :]
+    positive = 0.125
+    negative = 1.375
+    matrix = torch.where(same, positive, negative).to(dtype).requires_grad_()
+    embeddings = torch.zeros(len(labels), 2, dtype=embedding_dtype)
+    loss = FastAPLoss(num_bins=4)(embeddings, labels, mat=matrix)
+    (gradient,) = torch.autograd.grad(loss, matrix)
+
+    positive_count = class_size - 1
+    negative_bin_mass = class_size * (2 - negative)
+    denominator = positive_count + negative_bin_mass
+    expected_loss = positive * negative_bin_mass / denominator
+    expected_positive_gradient = negative_bin_mass / (
+        denominator * len(labels) * positive_count
+    )
+    expected_negative_gradient = (
+        -positive * positive_count / (denominator**2 * len(labels))
+    )
+    expected_gradient = torch.where(
+        same,
+        torch.tensor(expected_positive_gradient, dtype=torch.float64),
+        torch.tensor(expected_negative_gradient, dtype=torch.float64),
+    ).to(dtype)
+    expected_gradient.fill_diagonal_(0)
+    tolerance = {
+        torch.float16: 0.002,
+        torch.bfloat16: 0.02,
+        torch.float32: 1e-5,
+        torch.float64: 1e-10,
+    }[dtype]
+    assert loss.dtype == torch.promote_types(dtype, embedding_dtype)
+    assert float(loss.detach()) == pytest.approx(expected_loss, rel=tolerance)
+    torch.testing.assert_close(gradient, expected_gradient, rtol=tolerance, atol=0)

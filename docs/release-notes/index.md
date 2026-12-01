@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- `FastAPLoss` accumulates low-precision soft histograms and their products in
+  float32, preventing infinite losses and invalid gradients for concentrated
+  positive batches. Float32, float64, and result dtypes are preserved.
+
+## Released versions
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)

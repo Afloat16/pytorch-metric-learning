@@ -30,14 +30,17 @@ class FastAPLoss(BaseMetricLossFunction):
     ) -> LossDict:
         labels = _common.labels_required(labels)
         _common.ref_not_supported(ref_emb)
-        dtype, device = embeddings.dtype, embeddings.device
+        dist_mat = _common.resolve_matrix(self.distance, embeddings, None, mat)
+        output_dtype = torch.promote_types(embeddings.dtype, dist_mat.dtype)
+        dtype = _common.accumulation_dtype(output_dtype)
+        dist_mat = dist_mat.to(dtype)
+        device = dist_mat.device
         miner_weights = indexing.convert_to_weights(indices_tuple, labels, dtype=dtype)
         matches, diffs = indexing._get_matches_and_diffs(labels)
         I_pos = matches.to(dtype)
         I_neg = diffs.to(dtype)
         N_pos = torch.sum(I_pos, dim=1)
         safe_N = N_pos > 0
-        dist_mat = _common.resolve_matrix(self.distance, embeddings, None, mat)
 
         histogram_max = 2**self.distance.power
         histogram_delta = histogram_max / self.num_bins
@@ -59,7 +62,7 @@ class FastAPLoss(BaseMetricLossFunction):
         loss = (1 - fast_ap) * miner_weights * safe_N
         return {
             "loss": {
-                "losses": loss[safe_N],
+                "losses": loss[safe_N].to(output_dtype),
                 "indices": torch.where(safe_N)[0],
             }
         }
