@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- `PNPLoss` computes negative ranks only for positive query-item pairs, reducing
+  ranking memory from cubic to quadratic in batches with fixed examples per
+  class while preserving every variant and per-query normalization.
+
+## Releases
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)

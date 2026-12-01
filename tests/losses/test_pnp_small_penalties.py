@@ -120,6 +120,34 @@ def test_pnp_representable_low_precision_penalties_keep_dtype_and_gradients(
     )
 
 
+@pytest.mark.parametrize(
+    "embedding_dtype,matrix_dtype",
+    [(torch.float16, torch.float64), (torch.float64, torch.float16)],
+)
+@pytest.mark.parametrize("variant", ["Ds", "Dq", "Iu", "Ib", "O"])
+def test_pnp_matrix_precision_is_independent_of_embedding_dtype(
+    embedding_dtype, matrix_dtype, variant
+):
+    matrix = similarities(matrix_dtype, 0.9)
+    expected, expected_grad = decimal_pnp_reference(
+        matrix.detach().double().cpu().tolist(), variant
+    )
+    actual = losses.PNPLoss(variant=variant, alpha=8)(
+        torch.zeros(4, 2, dtype=embedding_dtype, device=TEST_DEVICE),
+        torch.tensor([0, 0, 1, 1], device=TEST_DEVICE),
+        mat=matrix,
+    )
+    gradient = torch.autograd.grad(actual, matrix)[0]
+    tolerance = 4e-3 if matrix_dtype == torch.float16 else 2e-10
+    assert actual.dtype == torch.promote_types(embedding_dtype, matrix_dtype)
+    torch.testing.assert_close(
+        actual, actual.new_tensor(expected), rtol=tolerance, atol=0
+    )
+    torch.testing.assert_close(
+        gradient, gradient.new_tensor(expected_grad), rtol=tolerance, atol=0
+    )
+
+
 @pytest.mark.parametrize("variant", ["Ds", "Dq", "Iu", "Ib", "O"])
 def test_pnp_variants_keep_zero_when_no_negative_classes_exist(variant):
     query = torch.tensor(

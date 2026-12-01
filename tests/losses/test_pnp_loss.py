@@ -7,6 +7,7 @@ import torch
 import torch.nn
 import torch.nn.functional
 import torch.nn.functional as F
+from torch.overrides import TorchFunctionMode
 
 from pytorch_metric_learning.losses import PNPLoss
 from pytorch_metric_learning.types import PNPVariant
@@ -162,6 +163,33 @@ class OriginalImplementationPNP(torch.nn.Module):
 
 
 class TestPNPLoss(unittest.TestCase):
+    def test_rank_work_scales_with_positive_items(self):
+        generator = torch.Generator().manual_seed(83)
+        batch = 32
+        embeddings = torch.randn(batch, 8, generator=generator).to(TEST_DEVICE)
+        embeddings.requires_grad_()
+        labels = torch.arange(batch, device=TEST_DEVICE) % 8
+        expected, expected_gradient = scalar_pnp_reference(
+            embeddings.detach().double().tolist(), labels.tolist(), 0.2, "O"
+        )
+
+        class TensorElementBudget(TorchFunctionMode):
+            def __torch_function__(self, func, types, args=(), kwargs=None):
+                result = func(*args, **(kwargs or {}))
+                values = result if isinstance(result, tuple | list) else (result,)
+                for value in values:
+                    if isinstance(value, torch.Tensor):
+                        assert value.numel() <= 2 * batch * batch * 4
+                return result
+
+        with TensorElementBudget():
+            actual = PNPLoss(anneal=0.2)(embeddings, labels)
+        gradient = torch.autograd.grad(actual, embeddings)[0]
+        torch.testing.assert_close(actual, actual.new_tensor(expected))
+        torch.testing.assert_close(
+            gradient, gradient.new_tensor(expected_gradient), rtol=1e-4, atol=1e-6
+        )
+
     def test_pnp_loss(self):
         torch.manual_seed(30293)
         bs = 180
@@ -272,6 +300,35 @@ class TestPNPScalarReference(unittest.TestCase):
         return torch.tensor(
             vectors, dtype=dtype, device=TEST_DEVICE, requires_grad=True
         )
+
+    def test_uneven_shuffled_labels_match_scalar_gradients(self):
+        labels = torch.tensor([-7, 20, -7, 999, 20, 20, 30], device=TEST_DEVICE)
+        generator = torch.Generator().manual_seed(19)
+        vectors = torch.randn(7, 4, generator=generator, dtype=torch.float64)
+        for dtype in TEST_DTYPES:
+            for variant in get_args(PNPVariant.__value__):
+                with self.subTest(dtype=dtype, variant=variant):
+                    embeddings = vectors.to(TEST_DEVICE, dtype).requires_grad_()
+                    expected, expected_gradient = scalar_pnp_reference(
+                        embeddings.detach().double().tolist(),
+                        labels.tolist(),
+                        0.2,
+                        variant,
+                    )
+                    actual = PNPLoss(alpha=4, anneal=0.2, variant=variant)(
+                        embeddings, labels
+                    )
+                    gradient = torch.autograd.grad(actual, embeddings)[0]
+                    tolerance = 0.004 if dtype == torch.float16 else 1e-5
+                    torch.testing.assert_close(
+                        actual, actual.new_tensor(expected), rtol=tolerance, atol=0
+                    )
+                    torch.testing.assert_close(
+                        gradient,
+                        gradient.new_tensor(expected_gradient),
+                        rtol=tolerance,
+                        atol=tolerance / 100,
+                    )
 
     def test_variants_match_scalar_values_and_analytic_gradients(self):
         labels = torch.tensor([0, 0, 1, 1], device=TEST_DEVICE)

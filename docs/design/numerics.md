@@ -803,6 +803,15 @@ reducer rather than narrowing their weighted averages prematurely.
 
 ## PNP penalties near zero
 
+PNP only reduces ranks of positive query-item pairs, including each query's
+self-pair. It enumerates those pairs for queries with another positive, then
+compares their scores against the batch. Ranking negative items produced an
+unused `(batch, batch, batch)` intermediate. Positive-only ranks instead occupy
+`(positive_pairs, batch)`, which is quadratic for fixed examples per class.
+Singleton classes still supply negatives, and grouping the transformed ranks
+by query retains the per-query mean for unequal class sizes. The worst case
+remains cubic when the number of examples in each class grows with the batch.
+
 Well-separated positives naturally produce very small soft negative ranks at
 the paper's temperature 0.01. Adding these ranks to 1 erased Ds, Dq, and Iu
 losses. Ib additionally subtracted nearly equal values and could replace a
