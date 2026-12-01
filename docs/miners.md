@@ -422,6 +422,11 @@ float32 so rounding at a bin boundary does not merge adjacent occupied bins.
 Draws within each occupied bin are
 uniform with replacement, so a bin with fewer pairs than requested contributes
 duplicates, and empty bins contribute nothing.
+The per-bin draw count must be positive. Candidates are grouped by bin and
+sampled directly by position, so sampling storage grows with candidate and
+output counts instead of their product with the number of occupied bins.
+Seeding PyTorch reproduces draws within this implementation; individual draws
+may differ from earlier versions that used a dense multinomial weight matrix.
 
 **Default distance**:
 

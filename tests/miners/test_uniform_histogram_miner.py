@@ -1,6 +1,8 @@
 import unittest
 
+import pytest
 import torch
+from torch.overrides import TorchFunctionMode
 
 from pytorch_metric_learning.distances import LpDistance, SNRDistance
 from pytorch_metric_learning.miners import UniformHistogramMiner
@@ -12,6 +14,73 @@ HISTC_UNSUPPORTED_DTYPES = {torch.float16}
 
 
 class TestUniformHistogramMiner(unittest.TestCase):
+    @pytest.mark.mps
+    def test_grouped_sampling_preserves_occupied_bins_on_mps(self):
+        distances = torch.tensor([0, 1, 2], dtype=torch.float32, device="mps")
+        positions = torch.arange(3, device="mps")
+        first, second = UniformHistogramMiner(num_bins=3).uniformly_distributed_pairs(
+            distances, positions, positions + 10, 2
+        )
+        torch.testing.assert_close(
+            first, torch.tensor([0, 0, 1, 1, 2, 2], device="mps")
+        )
+        torch.testing.assert_close(second, first + 10)
+
+    def test_sampling_uses_linear_candidate_storage(self):
+        size, per_bin = 2000, 20
+        distances = torch.arange(size, dtype=torch.float32, device=TEST_DEVICE)
+        positions = torch.arange(size, device=TEST_DEVICE)
+        anchors, others = positions * 3 + 7, positions * 5 + 11
+
+        class TensorElementBudget(TorchFunctionMode):
+            def __torch_function__(self, func, types, args=(), kwargs=None):
+                result = func(*args, **(kwargs or {}))
+                values = result if isinstance(result, tuple | list) else (result,)
+                for value in values:
+                    if isinstance(value, torch.Tensor):
+                        assert value.numel() <= 4 * size
+                return result
+
+        with TensorElementBudget():
+            selected_a, selected_b = (
+                UniformHistogramMiner().uniformly_distributed_pairs(
+                    distances, anchors, others, per_bin
+                )
+            )
+        selected = (selected_a - 7) // 3
+        torch.testing.assert_close(selected, (selected_b - 11) // 5)
+        torch.testing.assert_close(
+            torch.bincount(selected // 20, minlength=100),
+            torch.full((100,), per_bin, dtype=torch.long, device=TEST_DEVICE),
+        )
+
+    def test_grouped_sampling_is_uniform_reproducible_and_with_replacement(self):
+        distances = torch.tensor([0, 0, 1, 1, 1, 1, 2, 2, 2], device=TEST_DEVICE)
+        anchors = torch.arange(len(distances), device=TEST_DEVICE)
+        others = anchors + 100
+        miner = UniformHistogramMiner(num_bins=3)
+        torch.manual_seed(152)
+        selected_a, selected_b = miner.uniformly_distributed_pairs(
+            distances.float(), anchors, others, 6000
+        )
+        torch.manual_seed(152)
+        repeated = miner.uniformly_distributed_pairs(
+            distances.float(), anchors, others, 6000
+        )
+        torch.testing.assert_close(selected_a, repeated[0])
+        torch.testing.assert_close(selected_b, repeated[1])
+        torch.testing.assert_close(selected_a + 100, selected_b)
+        torch.testing.assert_close(
+            torch.bincount(distances[selected_a], minlength=3),
+            torch.full((3,), 6000, dtype=torch.long, device=TEST_DEVICE),
+        )
+        counts = torch.bincount(selected_a, minlength=len(distances))
+        expected = torch.tensor(
+            [3000, 3000, 1500, 1500, 1500, 1500, 2000, 2000, 2000],
+            device=TEST_DEVICE,
+        )
+        self.assertTrue(torch.all((counts - expected).abs() < expected * 0.2))
+
     def test_uniform_histogram_miner(self):
         torch.manual_seed(93612)
         batch_size = 128

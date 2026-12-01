@@ -5,6 +5,19 @@ and pair/triplet conversion. These mutually dependent building blocks form one
 policy boundary. They must not depend on training, dataset downloading,
 retrieval backends, or distributed process management.
 
+## Uniform histogram sampling
+
+Keep the existing observed-range bin calculation, then sort candidate positions
+by bin and sample offsets within each occupied group. A dense occupied-bin by
+candidate membership matrix encodes many zeros and is unnecessary for uniform
+sampling with replacement. Stable grouping preserves candidate order inside a
+bin. Double-precision uniform draws avoid narrowing large integer group sizes
+while converting draws into offsets; MPS uses float32 because it has no float64.
+Sampling storage is linear in candidates
+plus returned pairs. Tests bound intermediate tensor size, verify occupied-bin
+counts and pair identity, and check seeded reproducibility and within-bin
+frequencies; earlier range and boundary regressions continue to apply.
+
 ## Tensor contracts
 
 Embeddings have shape `(batch, dimensions)`. Label equality defines positive

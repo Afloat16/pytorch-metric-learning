@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- Sample UniformHistogramMiner groups directly without a dense bin-by-candidate
+  weight matrix, retaining uniform replacement draws and occupied-bin counts.
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)
