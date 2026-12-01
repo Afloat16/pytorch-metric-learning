@@ -5,6 +5,21 @@ and pair/triplet conversion. These mutually dependent building blocks form one
 policy boundary. They must not depend on training, dataset downloading,
 retrieval backends, or distributed process management.
 
+## Sparse class-center distances
+
+SparseCentersRegularizer uses the chordal distance between normalized centers.
+Compute the norm of each same-class vector difference directly; subtracting
+two rounded cosine terms can erase both the distance and its merging gradient.
+Only same-class pairs need feature comparisons, avoiding a dense similarity
+matrix across every center. Low-precision vectors normalize and accumulate in
+float32 before loss terms return to their input dtype.
+Normalization may clip very short vectors, whose norms are then below one.
+For those pairs, add each clipped vector's norm deficit to the squared vector
+difference, preserving `2 - 2 * dot` for zero and clipped vectors. Mask the
+inactive square-root branch before evaluating it to keep zero-distance
+gradients finite. Closed-form angular derivatives, clipped-normalization
+references and a tensor-size bound cover the arithmetic and allocation behavior.
+
 ## Tensor contracts
 
 Embeddings have shape `(batch, dimensions)`. Label equality defines positive

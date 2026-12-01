@@ -147,6 +147,12 @@ regularizers.SparseCentersRegularizer(num_classes, centers_per_class, **options)
 The regularized tensor must have `num_classes * centers_per_class` rows. The
 term carries a divisor equal to twice the number of same-class center pairs, so
 it requires [DivisorReducer](reducers.md#divisorreducer), the default.
+Same-class center distances are computed directly from normalized vector
+differences, so nearby centers retain their gradients when their cosine would
+round to one. Half-precision inputs use float32 normalization and distance
+arithmetic before the terms return to the input dtype. The forward pass avoids
+the dense center-similarity matrix; the class-pair mask remains a buffer.
+Zero or epsilon-clipped vectors retain the cosine formula's norm correction.
 
 **Default distance**:
 

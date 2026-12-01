@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- Preserve SparseCentersRegularizer distances and merging gradients for nearby
+  centers, and compare only same-class centers during the forward pass.
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)

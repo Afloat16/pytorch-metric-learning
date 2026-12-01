@@ -3,6 +3,7 @@ import math
 
 import pytest
 import torch
+from torch.overrides import TorchFunctionMode
 
 from pytorch_metric_learning.distances import DotProductSimilarity, LpDistance
 from pytorch_metric_learning.losses import ContrastiveLoss
@@ -90,6 +91,106 @@ def test_sparse_centers_is_zero_when_each_class_merges():
     assert SparseCentersRegularizer(3, 2)(weight).item() == pytest.approx(0, abs=1e-6)
 
 
+@pytest.mark.parametrize(
+    "dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64]
+)
+def test_sparse_centers_retains_nearby_center_gradients(dtype):
+    offset = 0.02 if dtype in (torch.float16, torch.bfloat16) else 0.0001
+    weight = torch.tensor(
+        [[1, 0], [1, offset]], dtype=dtype, device=TEST_DEVICE, requires_grad=True
+    )
+    offset = weight[1, 1].item()
+    angle = math.atan(offset)
+    slope = math.cos(angle / 2) / 2
+    expected_gradient = torch.tensor(
+        [[0, -slope], [-slope * offset / (1 + offset**2), slope / (1 + offset**2)]],
+        dtype=torch.float64,
+        device=TEST_DEVICE,
+    )
+    actual = SparseCentersRegularizer(1, 2).to(TEST_DEVICE)(weight)
+    expected = torch.tensor(
+        math.sin(angle / 2), dtype=torch.float64, device=TEST_DEVICE
+    )
+    rtol = {
+        torch.float16: 2e-3,
+        torch.bfloat16: 1e-2,
+        torch.float32: 1e-5,
+        torch.float64: 1e-10,
+    }[dtype]
+    assert actual.dtype == dtype
+    torch.testing.assert_close(actual.double(), expected, rtol=rtol, atol=0)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, weight)[0].double(),
+        expected_gradient,
+        rtol=rtol,
+        atol=0,
+    )
+
+
+@pytest.mark.parametrize(
+    "dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64]
+)
+@pytest.mark.parametrize(
+    "rows", [[[0, 0], [0, 0]], [[0, 0], [1, 0]], [[0.25, 0], [0.75, 0]]]
+)
+def test_sparse_centers_preserves_clipped_normalization(dtype, rows):
+    eps = max(1e-12, torch.finfo(dtype).tiny)
+    weight = torch.tensor(rows, dtype=dtype, device=TEST_DEVICE) * eps
+    weight.requires_grad_()
+    exact = weight.detach().double().requires_grad_()
+    centers = torch.nn.functional.normalize(exact, dim=1, eps=eps)
+    expected = torch.sqrt(2 - 2 * (centers[0] @ centers[1])) / 2
+    actual = SparseCentersRegularizer(1, 2).to(TEST_DEVICE)(weight)
+    assert_close(actual, expected, dtype)
+    assert_close(
+        torch.autograd.grad(actual, weight)[0],
+        torch.autograd.grad(expected, exact)[0],
+        dtype,
+    )
+
+
+@pytest.mark.parametrize(
+    "dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64]
+)
+@pytest.mark.parametrize("at_epsilon", [False, True])
+def test_sparse_centers_identical_directions_have_zero_gradients(dtype, at_epsilon):
+    weight = torch.tensor([[1, 0], [2, 0]], dtype=dtype, device=TEST_DEVICE)
+    if at_epsilon:
+        weight = weight * max(1e-12, torch.finfo(dtype).tiny)
+    weight.requires_grad_()
+    actual = SparseCentersRegularizer(1, 2).to(TEST_DEVICE)(weight)
+    assert actual.item() == 0
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, weight)[0], torch.zeros_like(weight)
+    )
+
+
+def test_sparse_centers_does_not_build_between_class_similarities():
+    torch.manual_seed(59)
+    weight = torch.randn(256, 16, device=TEST_DEVICE, requires_grad=True)
+    regularizer = SparseCentersRegularizer(128, 2).to(TEST_DEVICE)
+
+    class TensorElementBudget(TorchFunctionMode):
+        def __torch_function__(self, func, types, args=(), kwargs=None):
+            result = func(*args, **(kwargs or {}))
+            values = result if isinstance(result, tuple | list) else (result,)
+            for value in values:
+                if isinstance(value, torch.Tensor):
+                    assert value.numel() <= 2 * weight.numel()
+            return result
+
+    with TensorElementBudget():
+        actual = regularizer(weight)
+    expected = sparse_centers_reference(weight.double(), 128, 2)
+    torch.testing.assert_close(actual.double(), expected, rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, weight)[0].double(),
+        torch.autograd.grad(expected, weight)[0].double(),
+        rtol=1e-4,
+        atol=1e-6,
+    )
+
+
 def test_sparse_centers_rejects_invalid_configuration():
     with pytest.raises(ValueError):
         SparseCentersRegularizer(3, 1)
@@ -97,6 +198,8 @@ def test_sparse_centers_rejects_invalid_configuration():
         SparseCentersRegularizer(3, 2, distance=DotProductSimilarity())
     with pytest.raises(ValueError):
         SparseCentersRegularizer(3, 2, reducer=MeanReducer())(ROWS)
+    with pytest.raises(ValueError, match="2D tensor"):
+        SparseCentersRegularizer(3, 2)(ROWS[:2])
 
 
 @pytest.mark.parametrize("regularizer_class", [LpRegularizer, ZeroMeanRegularizer])

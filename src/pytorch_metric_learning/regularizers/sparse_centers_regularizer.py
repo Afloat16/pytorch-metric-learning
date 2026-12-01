@@ -26,16 +26,31 @@ class SparseCentersRegularizer(BaseRegularizer):
         self.set_class_masks(num_classes, centers_per_class)
 
     def compute_loss(self, x: Tensor) -> LossDict:
-        center_similarities = self.distance(x)
-        small_val = _common.small_val(x.dtype)
-        center_similarities_masked = torch.clamp(
-            2.0 * center_similarities[self.same_class_mask], max=2
+        if x.ndim != 2 or len(x) != len(self.same_class_mask):
+            raise ValueError(
+                "centers must be a 2D tensor with num_classes * centers_per_class rows"
+            )
+        dtype = _common.accumulation_dtype(x.dtype)
+        centers = _common.normalize(x, output_dtype=dtype)
+        first, second = torch.where(self.same_class_mask)
+        differences = centers[first] - centers[second]
+        reg = torch.linalg.vector_norm(differences, dim=1)
+        eps = _common.normalization_eps(_common.input_dtype(x))
+        clipped = torch.linalg.vector_norm(x.detach().to(dtype), dim=1) <= eps
+        deficit = torch.where(clipped, 1 - centers.square().sum(dim=1), 0)
+        clipped_pairs = clipped[first] | clipped[second]
+        squared = differences.square().sum(dim=1) + deficit[first] + deficit[second]
+        positive = squared > 0
+        adjusted = torch.sqrt(torch.where(positive, squared, 1))
+        reg = torch.where(
+            clipped_pairs,
+            torch.where(positive, adjusted, 0),
+            reg,
         )
-        divisor = 2 * torch.sum(self.same_class_mask)
-        reg = torch.sqrt(2.0 + small_val - center_similarities_masked)
+        divisor = 2 * len(first)
         return {
             "loss": {
-                "losses": reg,
+                "losses": reg.to(x.dtype),
                 "indices": _common.arange_like(reg),
                 "divisor": divisor,
             }
