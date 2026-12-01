@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- Compute SmoothAP ranks only for positive query/item pairs, reducing ranking
+  memory and work for batches containing multiple classes without changing
+  self-pair, label-order or miner-weight semantics.
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)

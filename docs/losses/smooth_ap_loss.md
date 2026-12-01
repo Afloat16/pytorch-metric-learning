@@ -29,8 +29,11 @@ any order and with different counts. A query without another positive in the
 batch has no loss term, as in [FastAPLoss](fast_ap_loss.md); its average
 precision would be 1 by construction. With an `indices_tuple`, each query's loss
 is multiplied by its [miner weight](../losses.md#miner-weights). Labels are
-required, and `ref_emb` raises `ValueError`. Memory grows with the cube of the
-batch size.
+required, and `ref_emb` raises `ValueError`. Rank comparisons are computed only
+for positive query/item pairs. With batch size $N$ and $P$ such pairs (including
+self-pairs), the ranking tensors contain $NP$ elements. For $K$ examples per
+class this is $N^2K$, instead of ranking every item in an $N^3$ tensor. The
+worst case remains cubic when the entire batch shares one label.
 
 **Example**:
 

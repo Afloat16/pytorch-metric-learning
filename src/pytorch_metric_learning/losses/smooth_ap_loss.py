@@ -36,16 +36,21 @@ class SmoothAPLoss(BaseMetricLossFunction):
         labels = _common.labels_required(labels)
         _common.ref_not_supported(ref_emb)
         sims = _common.resolve_matrix(self.distance, embeddings, None, mat)
-        others = ~torch.eye(len(labels), dtype=torch.bool, device=labels.device)
-        same = (labels.unsqueeze(0) == labels.unsqueeze(1)).to(sims.dtype)
-        differences = sims.unsqueeze(1) - sims.unsqueeze(2)
+        same = labels.unsqueeze(0) == labels.unsqueeze(1)
+        queries, items = torch.where(same)
+        others = torch.arange(len(labels), device=labels.device) != items.unsqueeze(1)
+        differences = sims[queries] - sims[queries, items].unsqueeze(1)
         above = F.sigmoid(differences / self.temperature) * others
         all_ranks = 1 + above.sum(dim=-1)
-        positive_ranks = 1 + (above * same.unsqueeze(1)).sum(dim=-1)
-        ap = (positive_ranks / all_ranks * same).sum(dim=1) / same.sum(dim=1)
+        positive_ranks = 1 + (above * same[queries]).sum(dim=-1)
+        precision = positive_ranks / all_ranks
+        ap = sims.new_zeros(len(labels), dtype=_common.accumulation_dtype(sims.dtype))
+        ap.index_add_(0, queries, precision.to(ap.dtype))
+        counts = same.sum(dim=1).to(sims.dtype)
+        ap = ap.to(sims.dtype) / counts
         miner_weights = indexing.convert_to_weights(
             indices_tuple, labels, dtype=ap.dtype
         )
-        rows = torch.where(same.sum(dim=1) > 1)[0]
+        rows = torch.where(counts > 1)[0]
         loss = (1 - ap[rows]) * miner_weights[rows]
         return {"loss": {"losses": loss, "indices": rows}}

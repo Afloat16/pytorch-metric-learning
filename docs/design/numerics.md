@@ -5,6 +5,20 @@ and pair/triplet conversion. These mutually dependent building blocks form one
 policy boundary. They must not depend on training, dataset downloading,
 retrieval backends, or distributed process management.
 
+## Smooth average-precision ranks
+
+SmoothAP uses only same-label items in each query's precision average, but each
+item is ranked against the whole batch. Enumerate positive query/item pairs
+before constructing score differences instead of computing unused ranks for
+negative items. Exclude the item itself from its rank, retain the query as a
+positive item, and aggregate the resulting precisions back to their queries.
+Accumulating low-precision query sums in float32 matches the precision boundary
+of the former tensor sum before returning values in the similarity dtype.
+The ranking tensor size is batch length times the number of positive pairs;
+it remains cubic for one class. A resource-bound regression compares values
+and embedding gradients to the scalar rank definition, while the existing
+label-set tests cover interleaving, unequal class sizes and singleton classes.
+
 ## Tensor contracts
 
 Embeddings have shape `(batch, dimensions)`. Label equality defines positive

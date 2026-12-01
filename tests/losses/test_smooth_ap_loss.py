@@ -2,6 +2,7 @@ import unittest
 
 import torch
 import torch.nn.functional as F
+from torch.overrides import TorchFunctionMode
 
 from pytorch_metric_learning.losses import SmoothAPLoss
 
@@ -84,6 +85,32 @@ def contiguous_equal_size_class_labels(num_classes, batch_size):
 
 
 class TestSmoothAPLoss(unittest.TestCase):
+    def test_rank_work_scales_with_positive_items(self):
+        torch.manual_seed(83)
+        batch = 32
+        labels = torch.arange(batch, device=TEST_DEVICE) % 8
+        embeddings = torch.randn(batch, 8, device=TEST_DEVICE, requires_grad=True)
+
+        class TensorElementBudget(TorchFunctionMode):
+            def __torch_function__(self, func, types, args=(), kwargs=None):
+                result = func(*args, **(kwargs or {}))
+                values = result if isinstance(result, tuple | list) else (result,)
+                for value in values:
+                    if isinstance(value, torch.Tensor):
+                        assert value.numel() <= 2 * batch * batch * 4
+                return result
+
+        with TensorElementBudget():
+            actual = SmoothAPLoss(temperature=0.1)(embeddings, labels)
+        expected = direct_smooth_ap(embeddings, labels, 0.1)
+        torch.testing.assert_close(actual.double(), expected, rtol=1e-5, atol=1e-6)
+        torch.testing.assert_close(
+            torch.autograd.grad(actual, embeddings)[0].double(),
+            torch.autograd.grad(expected, embeddings)[0].double(),
+            rtol=1e-4,
+            atol=1e-6,
+        )
+
     def test_smooth_ap_loss(self):
         for dtype in TEST_DTYPES:
             for seed in TEST_SEEDS:
@@ -112,11 +139,12 @@ def sigmoid_rank_step(sims, query, item, other, temperature):
     return torch.sigmoid((sims[query, other] - sims[query, item]) / temperature)
 
 
-def direct_smooth_ap(embeddings, labels, temperature):
+def direct_smooth_ap(embeddings, labels, temperature, weights=None):
     x = F.normalize(embeddings.double(), dim=1)
     sims = x @ x.T
     batch = len(labels)
     precisions = []
+    query_weights = []
     for q in range(batch):
         positives = [i for i in range(batch) if labels[i] == labels[q]]
         if len(positives) == 1:
@@ -135,10 +163,50 @@ def direct_smooth_ap(embeddings, labels, temperature):
             )
             total = total + positive_rank / all_rank
         precisions.append(total / len(positives))
-    return (1 - torch.stack(precisions)).mean()
+        query_weights.append(1 if weights is None else weights[q])
+    return ((1 - torch.stack(precisions)) * sims.new_tensor(query_weights)).mean()
 
 
 class TestSmoothAPLabelSets(unittest.TestCase):
+    def test_mined_query_weights_match_scalar_ranks(self):
+        torch.manual_seed(91)
+        labels = torch.tensor([7, 0, 7, 2, 0, 0, 9], device=TEST_DEVICE)
+        for columns in (
+            None,
+            ([0, 4], [2, 5], [1, 2]),
+            ([0, 4], [2, 5], [0, 1], [3, 2]),
+            ([], [], []),
+        ):
+            with self.subTest(indices=columns):
+                embeddings = torch.randn(
+                    len(labels),
+                    8,
+                    dtype=torch.float64,
+                    device=TEST_DEVICE,
+                    requires_grad=True,
+                )
+                indices = None
+                weights = [1] * len(labels)
+                if columns is not None:
+                    indices = tuple(
+                        torch.tensor(x, dtype=torch.long, device=TEST_DEVICE)
+                        for x in columns
+                    )
+                    counts = [0] * len(labels)
+                    for column in columns:
+                        for index in column:
+                            counts[index] += 1
+                    weights = [count / max(1, max(counts)) for count in counts]
+                actual = SmoothAPLoss(temperature=0.1)(
+                    embeddings, labels, indices_tuple=indices
+                )
+                expected = direct_smooth_ap(embeddings, labels, 0.1, weights)
+                torch.testing.assert_close(actual, expected)
+                torch.testing.assert_close(
+                    torch.autograd.grad(actual, embeddings)[0],
+                    torch.autograd.grad(expected, embeddings)[0],
+                )
+
     def test_arbitrary_label_order_and_class_sizes(self):
         torch.manual_seed(3)
         label_sets = (
