@@ -72,20 +72,26 @@ class HierarchicalSampler(Sampler[list[int]]):
         )
 
     def __iter__(self) -> Iterator[list[int]]:
-        yield from self.batches()
+        batches = self.batches
+        if getattr(batches, "__func__", None) is HierarchicalSampler.batches:
+            yield from self._iter_batches()
+        else:
+            yield from batches()
 
     def __len__(self) -> int:
         return len(self.super_pairs) * self.batches_per_super_tuple
 
     def batches(self) -> list[list[int]]:
-        batches = []
-        for combination in self.super_pairs:
-            for _ in range(self.batches_per_super_tuple):
-                batch: list[int] = []
-                for super_label in combination:
-                    batch.extend(self.sub_batch(self.super_image_lists[super_label]))
-                batches.append(shuffled(batch, self.generator))
-        return shuffled(batches, self.generator)
+        return list(self._iter_batches())
+
+    def _iter_batches(self) -> Iterator[list[int]]:
+        batch_count = len(self.super_pairs) * self.batches_per_super_tuple
+        for batch_id in shuffled(range(batch_count), self.generator):
+            combination = self.super_pairs[batch_id // self.batches_per_super_tuple]
+            batch: list[int] = []
+            for super_label in combination:
+                batch.extend(self.sub_batch(self.super_image_lists[super_label]))
+            yield shuffled(batch, self.generator)
 
     def sub_batch(self, classes: dict[int, Tensor]) -> list[int]:
         sub_batch: list[int] = []

@@ -162,6 +162,19 @@ samplers.HierarchicalSampler(
 order, skipping a class that would overflow its share. A batch is shorter than
 `batch_size` when a super class lacks enough classes to fill its share.
 
+Iteration shuffles the complete schedule of super-class combinations, then draws
+the sample indices for each batch as it is requested. It retains the combination
+table and one integer per scheduled batch, rather than every batch's sample
+indices. This reduces first-batch latency and memory use when a pass contains
+many batches, and avoids sampling unused batches when iteration stops early.
+`sampler.batches()` still returns a fully materialized list of batches. Subclasses
+that override `batches()` keep control of iteration through that method.
+
+Seeded runs remain reproducible, but the sequence differs from versions that
+sampled every batch before shuffling. Random draws for later batches now occur
+when those batches are requested, so other uses of the same generator can affect
+them; use a dedicated generator to isolate sampling.
+
 ## Mining-weighted sampling
 
 To sample examples in proportion to how often a miner selects them, pass

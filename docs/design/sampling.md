@@ -37,6 +37,19 @@ itself has zero distance and teaches nothing. The caller derives positive and
 negative rows from batch labels, so no pair-specific miner or label-free dataset
 format is added.
 
+Hierarchical iteration first shuffles batch slots, with one slot for each
+combination and repetition, then samples only the requested batch. Uniformly
+permuting these slots preserves the joint sampling distribution of independently
+drawn batches followed by a global shuffle: each combination still occurs the
+requested number of times, and combinations remain interleaved. The iterator
+retains the combination table, an O(number of batches) schedule, and the current
+batch instead of all sample indices. Class-member selection still uses the
+existing permutations and replacement rules. The public `batches()` method
+collects the shared iterator into a list; an overridden `batches()` still owns
+iteration and is called at the first request, not at `iter(sampler)`. Moving the
+draws changes historical seeded sequences and defers random-number consumption
+for later batches, while dedicated generators remain repeatable and isolated.
+
 Fixed tuples draw ordered distinct class pairs with two bounded integer draws:
 the first is uniform over all C classes, and the second is uniform over C - 1
 positions with the first position skipped. Every ordered distinct pair has

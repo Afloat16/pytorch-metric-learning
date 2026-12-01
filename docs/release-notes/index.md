@@ -1,5 +1,16 @@
 # Release notes
 
+## Unreleased
+
+- Generate `HierarchicalSampler` sample indices one batch at a time after
+  shuffling the complete combination schedule. This reduces first-batch latency
+  and retained sample-index storage. `batches()` still returns a list, and
+  subclass overrides keep their iteration behavior. Seeded runs remain
+  reproducible, but their exact sequences and random-number consumption timing
+  differ from the previous implementation.
+
+## Releases
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)
