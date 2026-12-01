@@ -17,6 +17,8 @@ Here the batch provides $N$ pairs $(\mathbf{x}_i, \mathbf{x}_i^+)$ with distinct
 **Implementation notes**: For each label, the first positive pair in index
 order, from labels or from `indices_tuple`, forms the
 $(\mathbf{x}_i, \mathbf{x}_i^+)$ pair; other samples of that label are ignored.
+Without mined indices, selection groups labels directly and finds their first
+two positions with linear-sized tensors, rather than enumerating all pairs.
 For batches with more than two samples per label, use
 [NTXentLoss](ntxent_loss.md), which uses every positive pair. With a distance
 where smaller means closer, the logits are negated distances. Labels are

@@ -5,6 +5,19 @@ and pair/triplet conversion. These mutually dependent building blocks form one
 policy boundary. They must not depend on training, dataset downloading,
 retrieval backends, or distributed process management.
 
+## N-pairs label selection
+
+NPairsLoss needs one positive pair per repeated label. With no mined indices,
+group labels and reduce their first two sample positions directly. Enumerating
+all positive and negative pairs first used quadratic memory even though almost
+all those indices were discarded. Class order remains sorted by label, and
+the selected positions remain the first anchor and first different positive
+in batch order. Singleton classes are excluded. Explicit mined pairs and
+triplets retain their supplied ordering and the existing selection path.
+Tests compare noncontiguous, negative, large integer, floating-point and boolean
+labels to a scalar grouping reference and bound intermediate tensor size by
+the batch length. Loss and gradient checks retain the existing N-pairs objective.
+
 ## Tensor contracts
 
 Embeddings have shape `(batch, dimensions)`. Label equality defines positive

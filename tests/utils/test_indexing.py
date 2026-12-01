@@ -1,6 +1,7 @@
 import unittest
 
 import torch
+from torch.overrides import TorchFunctionMode
 
 from pytorch_metric_learning.types import PairIndices, TripletIndices
 from pytorch_metric_learning.utils import _common as c_f
@@ -312,6 +313,83 @@ class TestLossAndMinerUtils(unittest.TestCase):
 
 
 class TestUniqueLabelPositivePairs(unittest.TestCase):
+    def test_unrestricted_selection_uses_linear_intermediates(self):
+        labels = torch.arange(256, device=TEST_DEVICE) % 19
+
+        class TensorSizeLimit(TorchFunctionMode):
+            def __torch_function__(self, func, types, args=(), kwargs=None):
+                result = func(*args, **(kwargs or {}))
+                values = result if isinstance(result, tuple | list) else (result,)
+                for value in values:
+                    if isinstance(value, torch.Tensor):
+                        assert value.numel() <= 2 * len(labels)
+                return result
+
+        with TensorSizeLimit():
+            anchors, positives = indexing._convert_to_pos_pairs_with_unique_labels(
+                None, labels
+            )
+        torch.testing.assert_close(anchors, torch.arange(19, device=TEST_DEVICE))
+        torch.testing.assert_close(positives, anchors + 19)
+
+    def test_unrestricted_selection_retains_label_and_sample_order(self):
+        for values in (
+            [],
+            [7],
+            [9, -4, 100, 2],
+            [40, -7, 40, 2, -7, 40, 2, 99],
+            [2**60, -(2**60), 2**60, -(2**60), 17],
+            [2.5, -3.75, 2.5, -3.75, 8.0, 2.5],
+            [True, False, True, False, True],
+        ):
+            with self.subTest(labels=values):
+                labels = torch.tensor(values, device=TEST_DEVICE)
+                by_label = {}
+                for position, label in enumerate(values):
+                    by_label.setdefault(label, []).append(position)
+                expected = [
+                    positions[:2]
+                    for _, positions in sorted(by_label.items())
+                    if len(positions) > 1
+                ]
+                anchors, positives = indexing._convert_to_pos_pairs_with_unique_labels(
+                    None, labels
+                )
+                self.assertEqual(
+                    [
+                        list(pair)
+                        for pair in zip(
+                            anchors.tolist(), positives.tolist(), strict=True
+                        )
+                    ],
+                    expected,
+                )
+
+    def test_explicit_selection_retains_first_supplied_pair(self):
+        labels = torch.tensor([40, -7, 40, 2, -7, 40, 2, 99], device=TEST_DEVICE)
+        for columns in (
+            ([5, 4, 0, 6, 2, 1], [0, 1, 2, 3, 5, 4], [], []),
+            ([5, 4, 0, 6, 2, 1], [0, 1, 2, 3, 5, 4], [4, 0, 1, 2, 3, 6]),
+            ([], [], [], []),
+            ([], [], []),
+        ):
+            with self.subTest(columns=columns):
+                indices = tuple(
+                    torch.tensor(x, dtype=torch.long, device=TEST_DEVICE)
+                    for x in columns
+                )
+                first = {}
+                for anchor, positive in zip(columns[0], columns[1], strict=True):
+                    first.setdefault(labels[anchor].item(), (anchor, positive))
+                expected = [first[label] for label in sorted(first)]
+                anchors, positives = indexing._convert_to_pos_pairs_with_unique_labels(
+                    indices, labels
+                )
+                self.assertEqual(
+                    list(zip(anchors.tolist(), positives.tolist(), strict=True)),
+                    expected,
+                )
+
     def test_first_pair_for_each_anchor_label_in_label_order(self):
         torch.manual_seed(0)
         for _ in range(20):
