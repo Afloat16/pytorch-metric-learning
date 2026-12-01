@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- Avoid copying noncontiguous embeddings when reducers create their connected
+  zero, including batches with no mined pairs or triplets.
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)

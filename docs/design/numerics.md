@@ -68,6 +68,12 @@ A loss with nothing valid to compute returns `{}` or terms with empty `losses`.
 `BaseReducer.forward` sums
 term reductions starting from a zero connected to the embeddings, so empty
 batches yield a differentiable zero without per-loss zero-term helpers.
+Create that zero from an empty view before any reshape or reduction. Flattening
+a noncontiguous embedding first can copy the entire batch even though no values
+are read. The empty view retains device, dtype and autograd connectivity, with
+zero gradients even when unselected embeddings contain nonfinite values.
+Tests cover strided and scalar inputs and bound forward allocations for an
+empty mined TripletMarginLoss independently of the embedding storage size.
 
 Per-anchor terms contain only anchors for which the objective is defined. An
 anchor that lacks the pairs its objective needs, such as a positive for SupCon

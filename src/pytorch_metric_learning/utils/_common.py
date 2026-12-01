@@ -117,7 +117,7 @@ def empty_triplets(device: torch.device) -> TripletIndices:
 
 
 def zero_loss(embeddings: Tensor) -> Tensor:
-    return embeddings.reshape(-1)[:0].sum()
+    return embeddings.unsqueeze(0)[:0].sum()
 
 
 def check_shapes(
