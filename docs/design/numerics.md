@@ -137,6 +137,17 @@ paper uses sub-centers and `sub_centers=1` reduces to ArcFace. Margins are
 parameterized by the bounds the paper reports, and identical class sizes raise
 instead of dividing by a zero count range.
 
+Sub-center outlier detection needs only an embedding's labeled class. Its
+nearest sub-center vote and its similarity to the elected dominant sub-center
+both come from those K comparisons. Gathering the labeled centers and using
+the distance's pairwise contract removes the N-by-C-by-K classification matrix
+from data cleaning. The comparison work is O(NKD), with O(NKD + CK + CD)
+workspace for gathered vectors, votes, and returned centers. Here N is the
+number of embeddings, C the number of classes, K the sub-centers per class,
+and D the embedding dimension. Votes still include every embedding; no chunk
+elects its own dominant center. Ties choose the first center, and the returned
+centers retain their original weights rather than their normalized vectors.
+
 `GenericPairLoss` exposes one hook, `pair_loss(mat, pairs)`, with
 `pair_values` and `pair_masks` helpers. Miners accept optional candidate tuples
 through `indices_tuple`, like losses, and every built-in miner restricts its

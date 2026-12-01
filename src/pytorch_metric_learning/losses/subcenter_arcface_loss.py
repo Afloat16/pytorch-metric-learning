@@ -41,9 +41,11 @@ class SubCenterArcFaceLoss(ArcFaceLoss):
         cos_threshold = math.cos(threshold_radians)
         with torch.no_grad():
             centers = self.weight.view(self.num_classes, self.sub_centers, -1)
-            similarities = self.distance(embeddings, self.weight)
-            similarities = similarities.view(-1, self.num_classes, self.sub_centers)
-            nearest = similarities[torch.arange(len(labels)), labels].argmax(dim=1)
+            queries = embeddings.repeat_interleave(self.sub_centers, dim=0)
+            labeled_centers = centers[labels].reshape(-1, self.weight.shape[1])
+            similarities = self.distance.pairwise(queries, labeled_centers)
+            similarities = similarities.view(len(labels), self.sub_centers)
+            nearest = similarities.argmax(dim=1)
             votes = torch.zeros(
                 self.num_classes,
                 self.sub_centers,
@@ -56,7 +58,7 @@ class SubCenterArcFaceLoss(ArcFaceLoss):
             dominant = votes.argmax(dim=1)
             dominant_centers = centers[torch.arange(self.num_classes), dominant]
             dominant_similarity = similarities[
-                torch.arange(len(labels)), labels, dominant[labels]
+                torch.arange(len(labels)), dominant[labels]
             ]
             outliers = torch.where(dominant_similarity < cos_threshold)[0]
         return SubCenterOutliers(outliers, dominant_centers)

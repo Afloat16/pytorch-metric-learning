@@ -2,13 +2,158 @@ import math
 import unittest
 
 import numpy as np
+import pytest
 import torch
 import torch.nn.functional as F
+from torch.overrides import TorchFunctionMode
 
+from pytorch_metric_learning.distances import CosineSimilarity
 from pytorch_metric_learning.losses import ArcFaceLoss, SubCenterArcFaceLoss
 from pytorch_metric_learning.types import SubCenterOutliers
 
 from .. import TEST_DEVICE, TEST_DTYPES, helpers
+
+
+def outliers_by_class(embeddings, labels, centers, threshold, offset=0):
+    rows = embeddings.detach().double().cpu().tolist()
+    weights = centers.detach().double().cpu().tolist()
+    classes = labels.cpu().tolist()
+    scores = []
+    votes = [[0] * len(group) for group in weights]
+    for row, label in zip(rows, classes, strict=True):
+        row_norm = max(math.sqrt(math.fsum(x * x for x in row)), 1e-12)
+        similarities = []
+        for center in weights[label]:
+            center_norm = max(math.sqrt(math.fsum(x * x for x in center)), 1e-12)
+            similarities.append(
+                math.fsum(x * y for x, y in zip(row, center, strict=True))
+                / (row_norm * center_norm)
+                + offset
+            )
+        nearest = max(range(len(similarities)), key=similarities.__getitem__)
+        votes[label][nearest] += 1
+        scores.append(similarities)
+    dominant = [max(range(len(counts)), key=counts.__getitem__) for counts in votes]
+    outliers = [
+        index
+        for index, (label, similarities) in enumerate(zip(classes, scores, strict=True))
+        if similarities[dominant[label]] < math.cos(threshold)
+    ]
+    selected = centers[torch.arange(len(weights), device=centers.device), dominant]
+    return labels.new_tensor(outliers), selected
+
+
+@pytest.mark.parametrize(
+    "dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64]
+)
+@pytest.mark.parametrize("sub_centers", [1, 3, 4])
+@pytest.mark.parametrize("threshold", [0.0, math.radians(75), math.pi])
+def test_outliers_match_class_votes_with_ties_and_absent_classes(
+    dtype, sub_centers, threshold
+):
+    model = SubCenterArcFaceLoss(4, 3, sub_centers=sub_centers).to(TEST_DEVICE, dtype)
+    centers = torch.tensor(
+        [
+            [[2, 0, 0], [0, 3, 0], [-4, 0, 0], [0, -5, 0]],
+            [[0, 0, 7], [0, 0, -3], [0, 2, 0], [0, -4, 0]],
+            [[1, 2, 3], [4, 1, 2], [-2, 1, 0], [0, 3, 4]],
+            [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
+        ],
+        device=TEST_DEVICE,
+        dtype=dtype,
+    )[:, :sub_centers]
+    with torch.no_grad():
+        model.weight.copy_(centers.reshape(-1, 3))
+    embeddings = torch.tensor(
+        [[3, 0, 0], [4, 1, 0], [0, 3, 0], [-2, 0, 0], [0, -2, 0], [0, 3, 0], [0, 0, 0]],
+        device=TEST_DEVICE,
+        dtype=dtype,
+        requires_grad=True,
+    )
+    labels = torch.tensor([0, 0, 0, 0, 1, 1, 3], device=TEST_DEVICE)
+    expected = outliers_by_class(embeddings, labels, centers, threshold)
+    actual = model.get_outliers(embeddings, labels, threshold)
+    for observed, reference in zip(actual, expected, strict=True):
+        torch.testing.assert_close(observed, reference, rtol=0, atol=0)
+        assert not observed.requires_grad
+    torch.testing.assert_close(model.weight, centers.reshape(-1, 3), rtol=0, atol=0)
+
+
+def test_outlier_workspace_does_not_scale_with_query_class_product():
+    rows, classes, dimensions, sub_centers = 128, 256, 8, 3
+    torch.manual_seed(19)
+    model = SubCenterArcFaceLoss(classes, dimensions, sub_centers=sub_centers).to(
+        TEST_DEVICE
+    )
+    embeddings = torch.randn(rows, dimensions, device=TEST_DEVICE)
+    labels = torch.arange(rows, device=TEST_DEVICE) % classes
+    budget = 2 * max(rows, classes) * sub_centers * dimensions
+
+    class TensorBudget(TorchFunctionMode):
+        def __torch_function__(self, func, types, args=(), kwargs=None):
+            result = func(*args, **(kwargs or {}))
+            values = result if isinstance(result, tuple | list) else (result,)
+            for value in values:
+                if isinstance(value, torch.Tensor):
+                    assert value.numel() <= budget
+            return result
+
+    threshold = math.radians(75)
+    expected = outliers_by_class(
+        embeddings,
+        labels,
+        model.weight.view(classes, sub_centers, dimensions),
+        threshold,
+    )
+    with TensorBudget():
+        actual = model.get_outliers(embeddings, labels, threshold)
+    for observed, reference in zip(actual, expected, strict=True):
+        torch.testing.assert_close(observed, reference, rtol=0, atol=0)
+
+
+def test_outlier_distances_keep_custom_pairwise_contract():
+    class OffsetCosine(CosineSimilarity):
+        def compute_mat(self, query_emb, ref_emb):
+            return super().compute_mat(query_emb, ref_emb) + 0.25
+
+        def pairwise_distance(self, query_emb, ref_emb):
+            return super().pairwise_distance(query_emb, ref_emb) + 0.25
+
+    torch.manual_seed(21)
+    model = SubCenterArcFaceLoss(3, 4, distance=OffsetCosine()).to(TEST_DEVICE)
+    embeddings = torch.randn(7, 4, device=TEST_DEVICE)
+    labels = torch.tensor([0, 0, 0, 1, 1, 2, 2], device=TEST_DEVICE)
+    threshold = math.radians(75)
+    expected = outliers_by_class(
+        embeddings, labels, model.weight.view(3, 3, 4), threshold, offset=0.25
+    )
+    actual = model.get_outliers(embeddings, labels, threshold)
+    for observed, reference in zip(actual, expected, strict=True):
+        torch.testing.assert_close(observed, reference, rtol=0, atol=0)
+
+
+def test_outlier_empty_batch_returns_first_centers():
+    model = SubCenterArcFaceLoss(4, 5, sub_centers=3).to(TEST_DEVICE)
+    embeddings = torch.empty(0, 5, device=TEST_DEVICE)
+    labels = torch.empty(0, dtype=torch.long, device=TEST_DEVICE)
+    actual = model.get_outliers(embeddings, labels)
+    assert actual.outliers.shape == (0,)
+    torch.testing.assert_close(
+        actual.dominant_centers, model.weight[::3], rtol=0, atol=0
+    )
+
+
+def test_outlier_autocast_preserves_votes_and_raw_centers():
+    model = SubCenterArcFaceLoss(2, 2, sub_centers=2).to(TEST_DEVICE)
+    weights = torch.tensor([[3.0, 0], [0, 4], [0, 2], [-5, 0]], device=TEST_DEVICE)
+    with torch.no_grad():
+        model.weight.copy_(weights)
+    embeddings = torch.tensor([[1.0, 0], [0, 1], [1, 0], [0, 1]], device=TEST_DEVICE)
+    labels = torch.tensor([0, 0, 0, 1], device=TEST_DEVICE)
+    with torch.autocast(TEST_DEVICE.type):
+        actual = model.get_outliers(embeddings, labels)
+    torch.testing.assert_close(actual.outliers, labels.new_tensor([1]))
+    torch.testing.assert_close(actual.dominant_centers, weights[[0, 2]], rtol=0, atol=0)
 
 
 class TestSubCenterArcFaceLoss(unittest.TestCase):

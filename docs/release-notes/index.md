@@ -1,5 +1,14 @@
 # Release notes
 
+## Unreleased
+
+- Sub-center ArcFace outlier detection compares embeddings only with their
+  labeled class's sub-centers, avoiding a full sample-by-class similarity
+  matrix during data cleaning. Dominant-center voting and the angular
+  rejection threshold are unchanged. Dynamic ArcFace inherits this behavior.
+
+## Released versions
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)

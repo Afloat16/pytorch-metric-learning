@@ -35,6 +35,19 @@ radians, like `margin`. `dominant_centers` has shape
 nearest to the most of its embeddings in `embeddings`. The method runs without
 gradients.
 
+Outlier detection compares each embedding only with its labeled class's
+sub-centers. It computes `N * sub_centers` similarities, avoiding the
+`N * num_classes * sub_centers` matrix needed for classification. The gathered
+vectors use space proportional to `N * sub_centers * embedding_size`; the
+returned centers remain unnormalized. Equal vote counts select the first
+sub-center, including classes absent from the input batch.
+
+This path uses `distance.pairwise`, so a custom `CosineSimilarity` subclass
+must implement `pairwise_distance` consistently with `compute_mat`.
+Module forward hooks attached to the distance are not called by this path.
+Pairwise and matrix kernels can round differently at vote or threshold
+boundaries, as described in the [distance contract](../distances.md#calling-a-distance).
+
 **Example**:
 
 ```python
