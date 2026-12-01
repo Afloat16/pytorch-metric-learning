@@ -187,11 +187,13 @@ def _ideal_dcg(
 ) -> Tensor:
     query = label.unsqueeze(0)
     gains = _gains(relevance_fn, query, inputs.reference_labels)
-    gains = torch.sort(gains, descending=True).values
     if inputs.ref_includes_query:
         own = torch.nonzero(gains == _gains(relevance_fn, query, query))[0, 0]
         gains = torch.cat([gains[:own], gains[own + 1 :]])
-    gains = gains[: len(discounts)]
+    if len(discounts) < len(gains):
+        gains = torch.topk(gains, len(discounts)).values
+    else:
+        gains = torch.sort(gains, descending=True).values
     scale = gains.max() if len(gains) else gains.new_tensor(1)
     scale = torch.where(scale > 0, scale, 1)
     value = ((gains / scale) * discounts[: len(gains)]).sum()

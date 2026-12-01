@@ -3,6 +3,7 @@ from decimal import Decimal, localcontext
 
 import pytest
 import torch
+from torch.overrides import TorchFunctionMode
 
 from pytorch_metric_learning.evaluation import (
     AccuracyCalculator,
@@ -36,6 +37,63 @@ def decimal_ndcg(gains, order, depth, omit=None):
             start=Decimal(0),
         )
         return float(numerator / denominator)
+
+
+def test_truncated_ndcg_bounds_ranking_index_workspace():
+    depth = 4
+    gains = torch.linspace(1, 5, 256, dtype=torch.float64, device=TEST_DEVICE)
+    order = [254, 1, 27, 5]
+    inputs = RetrievalInputs(
+        torch.tensor([0], device=TEST_DEVICE),
+        torch.tensor([order], device=TEST_DEVICE),
+        torch.zeros(1, depth, dtype=torch.bool, device=TEST_DEVICE),
+        torch.tensor([1], device=TEST_DEVICE),
+        torch.arange(len(gains), device=TEST_DEVICE),
+        False,
+    )
+
+    class RankingIndexBudget(TorchFunctionMode):
+        def __torch_function__(self, func, types, args=(), kwargs=None):
+            result = func(*args, **(kwargs or {}))
+            values = result if isinstance(result, tuple | list) else (result,)
+            for value in values:
+                if isinstance(value, torch.Tensor) and value.dtype == torch.long:
+                    assert value.numel() <= 2 * depth
+            return result
+
+    with RankingIndexBudget():
+        actual = ndcg(inputs, lambda query, references: gains[references], k=depth)
+    expected = decimal_ndcg(gains.cpu().tolist(), order, depth)
+    torch.testing.assert_close(
+        actual, actual.new_tensor([expected]), rtol=1e-14, atol=0
+    )
+
+
+@pytest.mark.parametrize("self_search", [False, True])
+@pytest.mark.parametrize("own_gain", [0.0, 3.0, 5.0])
+@pytest.mark.parametrize("depth", [1, 3, 6])
+def test_truncated_ideal_matches_full_ranking_with_self_and_ties(
+    self_search, own_gain, depth
+):
+    gains = torch.tensor(
+        [own_gain, 4, 2, 3, 4, 0, 1], dtype=torch.float64, device=TEST_DEVICE
+    )
+    order = [4, 1, 3, 2, 5, 6]
+    inputs = RetrievalInputs(
+        torch.tensor([0], device=TEST_DEVICE),
+        torch.tensor([order], device=TEST_DEVICE),
+        torch.zeros(1, len(order), dtype=torch.bool, device=TEST_DEVICE),
+        torch.tensor([1], device=TEST_DEVICE),
+        torch.arange(len(gains), device=TEST_DEVICE),
+        self_search,
+    )
+    actual = ndcg(inputs, lambda query, references: gains[references], k=depth)
+    expected = decimal_ndcg(
+        gains.cpu().tolist(), order, depth, omit=0 if self_search else None
+    )
+    torch.testing.assert_close(
+        actual, actual.new_tensor([expected]), rtol=1e-14, atol=0
+    )
 
 
 @pytest.mark.parametrize("scale", [1.0, 1e308, 1e-320])

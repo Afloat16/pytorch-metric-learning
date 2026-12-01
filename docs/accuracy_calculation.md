@@ -480,6 +480,11 @@ the normalization correct:
   calculator ignores it.
 - Tied neighbors keep the order the search returned, as for every other metric.
 
+For truncated rankings, only the required largest ideal gains are selected
+after excluding the query's own reference. Every reference still contributes
+to the candidate gains; computing NDCG@k does not require sorting the rest of
+the gallery.
+
 Register it with `ndcg_metric`, which builds the `RetrievalMetric` for you:
 
 ```python {.signature}

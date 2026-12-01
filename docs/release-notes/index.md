@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- Truncated NDCG evaluation selects only the ideal gains needed at the ranking
+  depth, avoiding a full gallery sort while preserving graded relevance,
+  self-exclusion, and score normalization.
+
+## Releases
+
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
 - [3.0.2](3.0.2.md)

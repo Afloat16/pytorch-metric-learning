@@ -104,7 +104,7 @@ matrix comparisons and corresponding-row comparisons through
 applications configure the `pytorch_metric_learning` logger hierarchy.
 
 NDCG is a function a caller registers, not a built-in metric, because a gain
-scale is a modeling choice with no default. Its normalization must rank every
+scale is a modeling choice with no default. Its normalization must consider every
 reference: a metric that saw only retrieved neighbors would compute the ideal
 ranking from the same truncated list, so a poor search would look perfect.
 `RetrievalInputs` therefore carries the reference labels and the self-match flag.
@@ -120,6 +120,13 @@ references, and dropping it biases the score upward. A metric therefore declares
 `exclude_lone_queries`, and `ndcg_metric` clears it so that NaN from a zero ideal
 is the only exclusion. The registration is built by a function because a caller
 who forgot the flag would get a plausible, wrong number.
+
+The ideal ranking uses `topk` when the observed depth is shorter than the
+gallery, avoiding a full reference sort for NDCG@k. Self-search removes one
+occurrence of the query's own gain before selection. Equal gains are
+interchangeable in the ideal discounted sum, including when the self gain is
+tied or below the retained range. Full-depth evaluation keeps the full sort;
+both paths use every reference's gain and retain the same gain scaling.
 
 Threshold selection takes scores and labels rather than a model or embeddings,
 so inference, splits, and pair construction stay with the application and any
