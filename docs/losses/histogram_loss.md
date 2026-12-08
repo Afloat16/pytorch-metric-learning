@@ -26,10 +26,17 @@ $$
 
 Here $s_{ij}$ is the cosine similarity of pair $(i, j)$, $\mathcal{S}^+$ and $\mathcal{S}^-$ are the sets of positive and negative pairs, $B$ is `num_bins`, $t_r = -1 + r\Delta$ for $r = 0, \ldots, B$ are the nodes of $[-1, 1]$ with spacing $\Delta = 2 / B$, and $p^\pm$ are the linearly interpolated histograms of positive and negative similarities. The loss estimates the probability that a random negative pair is more similar than a random positive pair.
 
-**Implementation notes**: Pairs come from all triplets of the batch, or from
-the supplied `indices_tuple`. Each unordered pair is counted once, so duplicate
-pairs from triplet enumeration do not change the histograms. Similarities must
-lie in $[-1, 1]$. Similarities are clamped to $[-1, 1]$, so identical or opposite embeddings fall in the end bins.
+**Implementation notes**: Pairs are the positive and negative projections of
+valid triplets, derived from labels or the supplied `indices_tuple`. An anchor
+must have both a positive and a negative candidate; pairs belonging only to
+anchors with one kind of candidate do not enter the histograms. Each unordered
+pair is counted once, so repeated candidates do not reweight the objective.
+The loss selects these pairs directly without expanding every positive/negative
+combination into a triplet. Label-derived selection therefore uses pair-sized
+intermediates even when the number of valid triplets grows cubically with the
+batch size. Supplied triplets retain their existing pair projections.
+Similarities are clamped to $[-1, 1]$, so identical or opposite embeddings fall
+in the end bins.
 
 **Example**:
 

@@ -1,5 +1,14 @@
 # Release notes
 
+## Unreleased
+
+- `HistogramLoss` selects its unique positive and negative pairs without
+  materializing every triplet. Label-derived batches use pair-sized
+  intermediates while preserving candidate eligibility, unordered-pair
+  deduplication, histogram order, loss values, and gradients.
+
+## Released versions
+
 - [3.0.5](3.0.5.md)
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)

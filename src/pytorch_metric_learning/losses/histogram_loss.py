@@ -3,7 +3,7 @@ from torch import Tensor
 
 from ..distances import BaseDistance, CosineSimilarity
 from ..regularizers import BaseRegularizer
-from ..types import IndicesTuple, LossDict
+from ..types import IndicesTuple, LossDict, TripletIndices
 from ..utils import _common, indexing
 from .base_metric_loss_function import BaseMetricLossFunction
 
@@ -50,14 +50,17 @@ class HistogramLoss(BaseMetricLossFunction):
     ) -> LossDict:
         _common.labels_or_indices_tuple_required(labels, indices_tuple)
         _common.ref_not_supported(ref_emb)
-        anchor_idx, positive_idx, negative_idx = indexing.convert_to_triplets(
-            indices_tuple, labels, ref_labels, t_per_anchor="all"
-        )
-        if len(anchor_idx) == 0:
+        a1, p, a2, n = indexing.convert_to_pairs(indices_tuple, labels, ref_labels)
+        if not isinstance(indices_tuple, TripletIndices):
+            positive = torch.isin(a1, a2)
+            negative = torch.isin(a2, a1)
+            a1, p = a1[positive], p[positive]
+            a2, n = a2[negative], n[negative]
+        if len(a1) == 0:
             return {}
         mat = _common.resolve_matrix(self.distance, embeddings, None, mat)
-        ap_dists = mat[_unique_pairs(anchor_idx, positive_idx)]
-        an_dists = mat[_unique_pairs(anchor_idx, negative_idx)]
+        ap_dists = mat[_unique_pairs(a1, p)]
+        an_dists = mat[_unique_pairs(a2, n)]
         p_pos = self.compute_density(ap_dists)
         phi = torch.cumsum(p_pos, dim=0)
         p_neg = self.compute_density(an_dists)

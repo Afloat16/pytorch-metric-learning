@@ -189,6 +189,21 @@ matrix of 1.8 GiB for 512 samples with 16 per class, against 87 MiB of output.
 All-triplet enumeration converts all pairs the same way. Output order is by
 positive pair, then negative pair, and empty inputs produce empty tensors.
 
+HistogramLoss needs only the unique unordered pair projections of these
+triplets. Expanding every positive/negative combination before discarding its
+multiplicity used cubic temporary storage for balanced two-class batches.
+The loss now retains positive pairs whose anchors also have a negative
+candidate, and negative pairs whose anchors also have a positive candidate.
+Membership compares the supplied anchor values, just as the pair-to-triplet
+join does; negative tensor positions are not merged with positive positions
+before this check. The existing unordered-pair sort and deduplication preserve
+the histogram input order. Supplied triplets already satisfy both-anchor-role
+eligibility and are projected directly. Empty intersections retain a
+differentiable zero. An independent exhaustive triplet reference checks all
+five-example label partitions, supplied pairs/triplets, values, gradients, and
+pair ordering; a CPU allocation budget checks that selection remains
+quadratic for label-derived batches.
+
 Self-comparison removal keeps a pair unless its positive equals the queue slot
 or global row of its anchor, `positive == curr_batch_idx[anchor]`, which needs
 no host synchronization.
