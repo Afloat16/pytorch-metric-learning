@@ -121,6 +121,12 @@ references, and dropping it biases the score upward. A metric therefore declares
 is the only exclusion. The registration is built by a function because a caller
 who forgot the flag would get a plausible, wrong number.
 
+The ideal ranking selects only the requested depth with `topk`. Sorting the full
+gallery wastes work for metrics such as NDCG@10 over large reference sets. Remove
+one self gain before selection so that a self gain below the cutoff cannot remove
+a different selected gain. Tied gains are interchangeable within the ideal ranking;
+the retrieved neighbor order remains untouched.
+
 Threshold selection takes scores and labels rather than a model or embeddings,
 so inference, splits, and pair construction stay with the application and any
 source of scores works. The metric is a required callable over confusion counts

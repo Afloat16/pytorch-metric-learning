@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- Truncated NDCG selects the ideal ranking's requested depth without sorting
+  the full reference gallery. Self exclusion, tied gains, gain scaling and
+  undefined zero-ideal results retain their existing behavior.
+
+## Released versions
+
 - [3.0.5](3.0.5.md)
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
