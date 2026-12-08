@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- `NPairsLoss` selects its default positive pairs without building quadratic
+  positive and negative pair lists. Selected pairs, loss values, gradients, and
+  caller-supplied tuple behavior are unchanged.
+
+## Released versions
+
 - [3.0.5](3.0.5.md)
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)

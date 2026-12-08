@@ -57,6 +57,11 @@ def convert_to_pairs(
 def _convert_to_pos_pairs_with_unique_labels(
     indices_tuple: Sequence[Tensor] | None, labels: Tensor
 ) -> tuple[Tensor, Tensor]:
+    if indices_tuple is None:
+        order = torch.argsort(labels, stable=True)
+        _, counts = torch.unique_consecutive(labels[order], return_counts=True)
+        starts = (counts.cumsum(0) - counts)[counts > 1]
+        return order[starts], order[starts + 1]
     a, p, _, _ = convert_to_pairs(indices_tuple, labels)
     anchor_labels = labels[a]
     unique_labels, inverse = torch.unique(anchor_labels, return_inverse=True)

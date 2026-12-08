@@ -189,6 +189,13 @@ matrix of 1.8 GiB for 512 samples with 16 per class, against 87 MiB of output.
 All-triplet enumeration converts all pairs the same way. Output order is by
 positive pair, then negative pair, and empty inputs produce empty tensors.
 
+NPairsLoss needs only one positive pair per class. For unrestricted labels, a
+stable label sort keeps sample order within each class, and the first two indices
+of every non-singleton group match the first pair of exhaustive enumeration.
+This avoids quadratic pair masks and negative indices that the loss discards.
+Supplied tuples still use their first positive occurrence per class, preserving
+candidate order, repeated candidates, and explicitly empty tuples.
+
 Self-comparison removal keeps a pair unless its positive equals the queue slot
 or global row of its anchor, `positive == curr_batch_idx[anchor]`, which needs
 no host synchronization.

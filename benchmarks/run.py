@@ -149,6 +149,7 @@ def make_workload(
         "contrastive": lambda: losses.ContrastiveLoss(neg_margin=1.4),
         "triplet": lambda: losses.TripletMarginLoss(margin=0.2),
         "ntxent": lambda: losses.NTXentLoss(temperature=0.07),
+        "npairs": losses.NPairsLoss,
         "mined-triplet": lambda: MinedLoss(
             miners.PairMarginMiner(pos_margin=0.2, neg_margin=1.4),
             losses.TripletMarginLoss(margin=0.2),
@@ -305,6 +306,7 @@ def arguments() -> argparse.Namespace:
             "contrastive",
             "triplet",
             "ntxent",
+            "npairs",
             "mined-triplet",
             "miner",
             "proxy",
@@ -378,6 +380,7 @@ def main() -> None:
                 "contrastive",
                 "triplet",
                 "ntxent",
+                "npairs",
                 "mined-triplet",
                 "miner",
                 "proxy",
