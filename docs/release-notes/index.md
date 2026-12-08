@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- `MultiSimilarityMiner` selects the same hard pair sets using row-wise extrema
+  instead of sorting every row, reducing mining time and intermediate memory.
+  Pairs are emitted in anchor/reference index order.
+
+## Released versions
+
 - [3.0.5](3.0.5.md)
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)

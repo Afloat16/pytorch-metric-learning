@@ -39,26 +39,17 @@ class MultiSimilarityMiner(BaseMiner):
         )
         high, low = _common.pos_inf(mat.dtype), _common.neg_inf(mat.dtype)
         if self.distance.is_inverted:
-            pos_sorted, pos_sorted_idx = torch.sort(mat.masked_fill(~pos_mask, high))
-            neg_sorted, neg_sorted_idx = torch.sort(mat.masked_fill(~neg_mask, low))
-            hard_pos = torch.where(
-                pos_sorted - self.epsilon < neg_sorted[:, -1].unsqueeze(1)
-            )
-            hard_neg = torch.where(
-                neg_sorted + self.epsilon > pos_sorted[:, 0].unsqueeze(1)
-            )
+            hardest_pos = mat.masked_fill(~pos_mask, high).amin(dim=1, keepdim=True)
+            hardest_neg = mat.masked_fill(~neg_mask, low).amax(dim=1, keepdim=True)
+            keep_pos = mat - self.epsilon < hardest_neg
+            keep_neg = mat + self.epsilon > hardest_pos
         else:
-            pos_sorted, pos_sorted_idx = torch.sort(mat.masked_fill(~pos_mask, low))
-            neg_sorted, neg_sorted_idx = torch.sort(mat.masked_fill(~neg_mask, high))
-            hard_pos = torch.where(
-                pos_sorted + self.epsilon > neg_sorted[:, 0].unsqueeze(1)
-            )
-            hard_neg = torch.where(
-                neg_sorted - self.epsilon < pos_sorted[:, -1].unsqueeze(1)
-            )
-        a1, a2 = hard_pos[0], hard_neg[0]
-        p = pos_sorted_idx[a1, hard_pos[1]]
-        n = neg_sorted_idx[a2, hard_neg[1]]
+            hardest_pos = mat.masked_fill(~pos_mask, low).amax(dim=1, keepdim=True)
+            hardest_neg = mat.masked_fill(~neg_mask, high).amin(dim=1, keepdim=True)
+            keep_pos = mat + self.epsilon > hardest_neg
+            keep_neg = mat - self.epsilon < hardest_pos
+        a1, p = torch.where(pos_mask & keep_pos)
+        a2, n = torch.where(neg_mask & keep_neg)
         return PairIndices(a1, p, a2, n)
 
     def default_distance(self) -> BaseDistance:

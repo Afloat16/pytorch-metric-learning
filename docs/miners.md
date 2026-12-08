@@ -341,6 +341,11 @@ miners.MultiSimilarityMiner(epsilon=0.1, *, distance=None, tuples_per_anchor=Non
 
 With a distance instead of a similarity, the comparisons are reversed.
 
+The miner finds each anchor's hardest positive and negative with row-wise
+extrema, then applies the inequalities to the candidate pairs. It does not sort
+the full similarity matrix. Selected pairs are emitted in anchor/reference index
+order, and an anchor without candidates on both sides contributes no pairs.
+
 **Default distance**:
 
 - [`CosineSimilarity()`](distances.md#cosinesimilarity)

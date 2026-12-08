@@ -141,6 +141,16 @@ instead of dividing by a zero count range.
 `pair_values` and `pair_masks` helpers. Miners accept optional candidate tuples
 through `indices_tuple`, like losses, and every built-in miner restricts its
 search to them, so cascaded mining composes without miner state.
+
+`MultiSimilarityMiner` needs the least similar positive and most similar
+negative for each anchor, with the directions reversed for distances. Row-wise
+extrema recover those thresholds without sorting every reference. Candidate
+masks remain part of the final selection, so excluded pairs and anchors with
+only one kind of candidate cannot enter the output. Selected pairs use
+anchor/reference index order; their distance ordering has no role in the
+objective. Mining work after the distance matrix is linear in its size, and
+the implementation no longer stores two full matrices of sorting indices.
+
 `CrossBatchMemory`, `SelfSupervisedLoss`, and `DistributedLossWrapper` accept
 `types.MetricLoss`: a `BaseMetricLossFunction` or a `MultipleLosses`, whose
 forward has the same signature and passes reference arguments to each loss.
