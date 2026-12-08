@@ -189,6 +189,13 @@ matrix of 1.8 GiB for 512 samples with 16 per class, against 87 MiB of output.
 All-triplet enumeration converts all pairs the same way. Output order is by
 positive pair, then negative pair, and empty inputs produce empty tensors.
 
+MultiSimilarityMiner needs row extrema, not a ranking of every reference. Masked
+minimum and maximum reductions determine its two thresholds; comparisons against
+the original matrix and explicit candidate masks select only allowed pairs.
+Infinite mask sentinels leave rows without positives or negatives empty. Default
+labels build masks directly instead of allocating all pair indices just to turn
+them back into masks. Selected pairs are emitted in row-major order.
+
 Self-comparison removal keeps a pair unless its positive equals the queue slot
 or global row of its anchor, `positive == curr_batch_idx[anchor]`, which needs
 no host synchronization.

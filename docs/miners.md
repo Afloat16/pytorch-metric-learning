@@ -341,6 +341,20 @@ miners.MultiSimilarityMiner(epsilon=0.1, *, distance=None, tuples_per_anchor=Non
 
 With a distance instead of a similarity, the comparisons are reversed.
 
+The miner computes each anchor's hardest positive and negative using masked
+row reductions, without sorting the full score rows. Default labels construct
+the candidate masks directly; explicit tuples restrict those same masks. Returned
+pairs are in row-major index order, and an anchor missing either candidate group
+returns no pairs.
+
+For 1,024 float32 embeddings with 128 dimensions and four samples per class, the
+existing `reused-cosine` benchmark (mining plus MultiSimilarityLoss and
+ContrastiveLoss sharing one matrix) reduced median forward time from 149 ms to
+54 ms. The CPU measurement used one thread on an AMD EPYC 9V74, PyTorch 2.14.0,
+five warmup steps and 20 measured steps. Backward medians were 42 ms and 33 ms;
+whole-process peak RSS was 324 MiB and 293 MiB. These are CPU measurements and
+RSS includes the Python and PyTorch runtime.
+
 **Default distance**:
 
 - [`CosineSimilarity()`](distances.md#cosinesimilarity)

@@ -33,33 +33,24 @@ class MultiSimilarityMiner(BaseMiner):
         mat = _common.resolve_matrix(self.distance, embeddings, ref_emb, mat)
         if mat.numel() == 0:
             return _common.empty_pairs(mat.device)
-        pairs = indexing.convert_to_pairs(indices_tuple, labels, ref_labels)
-        pos_mask, neg_mask = indexing._pair_masks(
-            pairs, (mat.shape[0], mat.shape[1]), mat.device
-        )
-        high, low = _common.pos_inf(mat.dtype), _common.neg_inf(mat.dtype)
-        if self.distance.is_inverted:
-            pos_sorted, pos_sorted_idx = torch.sort(mat.masked_fill(~pos_mask, high))
-            neg_sorted, neg_sorted_idx = torch.sort(mat.masked_fill(~neg_mask, low))
-            hard_pos = torch.where(
-                pos_sorted - self.epsilon < neg_sorted[:, -1].unsqueeze(1)
-            )
-            hard_neg = torch.where(
-                neg_sorted + self.epsilon > pos_sorted[:, 0].unsqueeze(1)
-            )
+        if indices_tuple is None:
+            pos_mask, neg_mask = indexing._get_matches_and_diffs(labels, ref_labels)
         else:
-            pos_sorted, pos_sorted_idx = torch.sort(mat.masked_fill(~pos_mask, low))
-            neg_sorted, neg_sorted_idx = torch.sort(mat.masked_fill(~neg_mask, high))
-            hard_pos = torch.where(
-                pos_sorted + self.epsilon > neg_sorted[:, 0].unsqueeze(1)
+            pairs = indexing.convert_to_pairs(indices_tuple, labels, ref_labels)
+            pos_mask, neg_mask = indexing._pair_masks(
+                pairs, (mat.shape[0], mat.shape[1]), mat.device
             )
-            hard_neg = torch.where(
-                neg_sorted - self.epsilon < pos_sorted[:, -1].unsqueeze(1)
-            )
-        a1, a2 = hard_pos[0], hard_neg[0]
-        p = pos_sorted_idx[a1, hard_pos[1]]
-        n = neg_sorted_idx[a2, hard_neg[1]]
-        return PairIndices(a1, p, a2, n)
+        if self.distance.is_inverted:
+            hardest_pos = mat.masked_fill(~pos_mask, torch.inf).amin(1, keepdim=True)
+            hardest_neg = mat.masked_fill(~neg_mask, -torch.inf).amax(1, keepdim=True)
+            hard_pos = pos_mask & (mat - self.epsilon < hardest_neg)
+            hard_neg = neg_mask & (mat + self.epsilon > hardest_pos)
+        else:
+            hardest_pos = mat.masked_fill(~pos_mask, -torch.inf).amax(1, keepdim=True)
+            hardest_neg = mat.masked_fill(~neg_mask, torch.inf).amin(1, keepdim=True)
+            hard_pos = pos_mask & (mat + self.epsilon > hardest_neg)
+            hard_neg = neg_mask & (mat - self.epsilon < hardest_pos)
+        return PairIndices(*torch.where(hard_pos), *torch.where(hard_neg))
 
     def default_distance(self) -> BaseDistance:
         return CosineSimilarity()

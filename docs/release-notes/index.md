@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- `MultiSimilarityMiner` uses row extrema instead of sorting every score row
+  and avoids constructing unused default pair indices. It emits selected pairs
+  in row-major index order and preserves candidate restrictions and empty groups.
+
+## Released versions
+
 - [3.0.5](3.0.5.md)
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
