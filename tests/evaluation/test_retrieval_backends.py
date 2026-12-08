@@ -21,6 +21,8 @@ HAS_FAISS = importlib.util.find_spec("faiss") is not None
 
 
 class ShardedIndex:
+    is_trained = True
+
     def add(self, tensor):
         self.added = tensor
 

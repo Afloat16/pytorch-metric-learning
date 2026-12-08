@@ -294,7 +294,9 @@ evaluation.FaissKNN(reset_before=True, reset_after=True, index_init_fn=None, gpu
   existing index, and a `reference` passed to the call is appended to it first.
 - **reset_after**: Discard the index after every call.
 - **index_init_fn**: Callable returning a Faiss index for a dimension. Defaults to
-  `faiss.IndexFlatL2`, whose distances are squared Euclidean.
+  `faiss.IndexFlatL2`, whose distances are squared Euclidean. An untrained index,
+  such as `faiss.IndexIVFFlat`, is trained on the first reference embeddings
+  before they are added. An already trained index keeps its existing training.
 - **gpus**: A non-empty list or tuple of Faiss GPU indices for the search.
   Without it, CUDA queries use all GPUs visible to Faiss. A value that is not a
   list or tuple raises `TypeError`; an empty one raises `ValueError`.
@@ -320,6 +322,9 @@ To keep a persistent index, disable both resets:
 `train` and `add` accept non-contiguous tensor views, including transposed and
 strided rows. They pass a contiguous float32 CPU representation to the index
 without changing the caller's tensor.
+`train` creates a new index and trains it if necessary before adding the rows;
+later `add` calls retain its trained quantizer. The initial embeddings must meet
+the chosen index's training requirements, such as enough rows for its centroids.
 
 ```python
 import os

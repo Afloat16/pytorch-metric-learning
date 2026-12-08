@@ -160,6 +160,11 @@ Persistent `FaissKNN.train` and `add` also make their float32 CPU input
 contiguous. Dtype conversion may preserve a transposed layout, and an input
 already in float32 needs no conversion at all, so conversion alone does not
 meet `faiss.contrib.torch_utils`'s contiguous-pointer requirement.
+Custom factories can return indices that need training before insertion. Both
+persistent insertion and search-time insertion train an untrained index on the
+incoming reference embeddings before adding them. Checking `is_trained` keeps
+pretrained centroids and subsequent persistent additions unchanged. Training uses
+the same device and contiguous-input routing as insertion and search.
 The Faiss GPU path is limited to `k <= 2048`, the maximum
 in Faiss's [`DeviceDefs.cuh`](https://github.com/facebookresearch/faiss/blob/main/faiss/gpu/utils/DeviceDefs.cuh).
 

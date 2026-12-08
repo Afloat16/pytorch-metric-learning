@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- `FaissKNN` trains an untrained custom index before inserting reference
+  embeddings. IVF indices now work for both one-call searches and persistent
+  `train`/`add` use; existing training is preserved.
+
+## Released versions
+
 - [3.0.5](3.0.5.md)
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
