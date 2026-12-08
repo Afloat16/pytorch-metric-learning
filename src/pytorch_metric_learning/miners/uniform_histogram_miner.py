@@ -49,13 +49,22 @@ class UniformHistogramMiner(BaseMiner):
     def uniformly_distributed_pairs(
         self, distances: Tensor, anchors: Tensor, others: Tensor, num_pairs: int
     ) -> tuple[Tensor, Tensor]:
+        if num_pairs <= 0:
+            raise RuntimeError("cannot sample n_sample <= 0 samples")
         distances = distances.to(_common.accumulation_dtype(distances.dtype))
         low, high = distances.min(), distances.max()
         width = high - low
         width = torch.where(width == 0, torch.ones_like(width), width)
         bins = ((distances - low) / width * self.num_bins).long()
         bins = bins.clamp_(max=self.num_bins - 1)
-        occupied = torch.unique(bins)
-        membership = (bins.unsqueeze(0) == occupied.unsqueeze(1)).to(torch.float32)
-        chosen = torch.multinomial(membership, num_pairs, replacement=True).flatten()
+        ordered, permutation = bins.sort()
+        _, counts = torch.unique_consecutive(ordered, return_counts=True)
+        selected = []
+        start = 0
+        for count in counts.tolist():
+            selected.append(
+                torch.randint(start, start + count, (num_pairs,), device=bins.device)
+            )
+            start += count
+        chosen = permutation[torch.cat(selected)]
         return anchors[chosen], others[chosen]

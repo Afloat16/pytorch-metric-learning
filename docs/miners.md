@@ -423,6 +423,14 @@ Draws within each occupied bin are
 uniform with replacement, so a bin with fewer pairs than requested contributes
 duplicates, and empty bins contribute nothing.
 
+Candidates are grouped by bin before drawing integer positions, avoiding a
+dense occupied-bin-by-candidate membership matrix. Candidate storage is linear
+in the number of pairs, plus the requested output. The draw sequence differs
+from the previous multinomial implementation; setting the PyTorch random seed
+still reproduces draws with this implementation. Accelerator calls transfer
+the occupied-bin counts to the host once per positive or negative candidate
+set, then draw on the original device.
+
 **Default distance**:
 
 - [`LpDistance(normalize_embeddings=True, p=2, power=1)`](distances.md#lpdistance)

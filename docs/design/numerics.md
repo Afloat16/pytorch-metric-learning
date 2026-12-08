@@ -318,8 +318,15 @@ masking ineligible pairs before subtracting each anchor's maximum log weight.
 substitutes a unit range only when all candidate distances are equal. Clamping
 every range to the smallest normal value collapsed distinct subnormal values
 into one bin, while low-precision multiplication rounded values across bin
-boundaries before integer conversion. Sampling still uses the original pair
-indices and the existing occupied-bin multinomial draw.
+boundaries before integer conversion. Sampling sorts the bin assignments once
+and draws integer positions independently within each occupied group, with
+replacement. The original anchor/other pair stays linked through that
+permutation, including repeated candidate entries. This replaces an
+occupied-bin-by-candidate membership matrix with linear candidate storage.
+The grouped draw reads the bin counts on the host once per candidate set;
+integer draws and index gathering stay on the original device. It preserves
+the sampling distribution, but consumes a different random stream from the
+previous multinomial implementation.
 `RankedListLoss` computes its weighted means as softmax-weighted averages over
 each anchor's violating set, which cannot overflow. ProxyAnchor applies miner
 weights by adding their logarithm inside the log-sum-exp, so a weight

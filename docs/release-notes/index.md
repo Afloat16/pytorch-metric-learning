@@ -1,5 +1,14 @@
 # Release notes
 
+## Unreleased
+
+- `UniformHistogramMiner` samples from grouped candidate indices instead of
+  allocating an occupied-bin-by-candidate membership matrix. It preserves
+  uniform sampling with replacement and candidate multiplicity, while changing
+  the seeded random sequence from the previous implementation.
+
+## Released versions
+
 - [3.0.5](3.0.5.md)
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
