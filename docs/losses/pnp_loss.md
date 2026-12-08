@@ -36,7 +36,17 @@ the batch; a query whose only positive is itself is excluded, and a batch
 without positive pairs, including an empty batch, gives a differentiable zero.
 The authors' batches give every query another positive, so this matches their
 average. Labels are required; `indices_tuple` and `ref_emb` raise
-`ValueError`. Memory grows with the cube of the batch size.
+`ValueError`.
+
+Soft ranks are computed only for the positive targets of eligible queries.
+Singleton examples remain available as negatives for other queries. With $N$
+examples and $P$ eligible query-positive pairs, including each query's own
+position, ranking intermediates use $O(NP)$ storage instead of $O(N^3)$.
+For batches with a fixed $m$ examples per class, $P = mN$ and this storage grows
+quadratically with batch size. Large classes can still make $P$ quadratic, so
+the worst case remains cubic. A single-class batch retains the dense
+comparison path because every target is positive. The variant formulas,
+positive counts, and per-query averaging are unchanged.
 
 **Paper settings**: The paper recommends PNP-Dq with $\alpha = 8$:
 `PNPLoss(variant="Dq", alpha=8)`. The default `variant="O"` is the plain

@@ -835,6 +835,27 @@ averaging instead of subtracting the final mean from 1. For abs(b * rank) below
 cannot overflow and contaminate backward. One hundred decimal digits provide
 an independent reference for every variant's values and analytic gradients.
 
+PNP's scalar objective uses only ranks whose target belongs to the query's
+class. Computing ranks for every target first created an `(N, N, N)` tensor,
+although ranks of negative targets and singleton queries were discarded at
+reduction. Select the eligible query-positive positions, including the query
+itself, before computing score differences. Each selected rank still sums the
+same `N` comparisons in the same order. The existing variant transforms then
+operate on these ranks, which are placed into an `(N, N)` zero matrix for the
+original per-query sum and normalization. Singleton references remain negative
+candidates for eligible queries. Caller-owned matrix precision and gradients
+are retained. If `P` is the number of eligible positive positions, ranking
+storage is `O(NP)`, or quadratic for a fixed number of examples per class;
+a single large class still has cubic worst-case storage. If every target is
+positive, retain the dense path: selecting all targets would add a cubic
+gather without eliminating any comparison. This preserves the original
+sigmoid and variant arithmetic for zero-negative batches. The reconstruction
+buffer uses the rank dtype, including promotion from a higher-precision label
+mask, so normalization does not narrow intermediate ranks. Independent scalar
+references cover all five variants and five-example label partitions, plus
+unbalanced noncontiguous matrices and both directions of mixed matrix/embedding
+precision; an allocation budget covers a fixed four-example-per-class batch.
+
 ## SoftTriple center temperatures
 
 The softmax over centers must normalize before a temperature division can

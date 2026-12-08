@@ -1,5 +1,15 @@
 # Release notes
 
+## Unreleased
+
+- `PNPLoss` computes soft ranks only for the positive targets that contribute
+  to its objective. Ranking storage scales with the number of eligible positive
+  pairs rather than every query-target combination, reducing memory use for
+  batches with several classes while preserving the five variant formulas,
+  singleton-negative behavior, loss values, and gradients.
+
+## Released versions
+
 - [3.0.5](3.0.5.md)
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
