@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- ThresholdConsistentMarginLoss preserves pairwise score precision when testing
+  the margins, so higher-precision references keep the correct contributing
+  pairs, denominators and gradients.
+
+## Published releases
+
 - [3.0.5](3.0.5.md)
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)

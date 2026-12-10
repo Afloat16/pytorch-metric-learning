@@ -50,9 +50,9 @@ class ThresholdConsistentMarginLoss(BaseMetricLossFunction):
         reference, _ = _common.resolve_reference(
             embeddings, labels, ref_emb, ref_labels
         )
-        dtype = _common.accumulation_dtype(embeddings.dtype)
         pos_sims = self.distance.pairwise(embeddings[ap], reference[p])
         result_dtype = pos_sims.dtype
+        dtype = _common.accumulation_dtype(result_dtype)
         pos_sims = pos_sims.to(dtype)
         neg_sims = self.distance.pairwise(embeddings[an], reference[n]).to(dtype)
 

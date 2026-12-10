@@ -30,6 +30,11 @@ supplied `indices_tuple`; with `ref_emb`, positives and negatives come from the
 reference set. The similarities are the configured distance's pairwise values,
 so `margin_plus` and `margin_minus` are on that similarity's scale.
 
+Threshold comparisons and averages retain the pairwise similarity precision,
+using float32 for float16 and bfloat16 scores. A float64 reference can therefore
+distinguish scores on opposite sides of a margin even with lower-precision
+queries. Scores exactly at either margin count toward that term's denominator.
+
 **Example**:
 
 ```python

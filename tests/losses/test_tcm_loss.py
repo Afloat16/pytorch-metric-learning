@@ -1,3 +1,4 @@
+import math
 import unittest
 
 import torch
@@ -64,6 +65,64 @@ class TestThresholdConsistentMarginLoss(unittest.TestCase):
 
 
 class TestThresholdConsistentMarginReference(unittest.TestCase):
+    def test_double_reference_preserves_cosine_margin_membership(self):
+        scores = [0.8, 0.900000001, 0.6, 0.499999999]
+        for dtype in (torch.float16, torch.float32, torch.float64):
+            with self.subTest(dtype=dtype):
+                query = torch.tensor(
+                    [[1, 0]], dtype=dtype, device=TEST_DEVICE, requires_grad=True
+                )
+                reference = torch.tensor(
+                    [[score, math.sqrt(1 - score**2)] for score in scores],
+                    dtype=torch.float64,
+                    device=TEST_DEVICE,
+                    requires_grad=True,
+                )
+                loss = ThresholdConsistentMarginLoss()(
+                    query,
+                    torch.tensor([0], device=TEST_DEVICE),
+                    ref_emb=reference,
+                    ref_labels=torch.tensor([0, 0, 1, 1], device=TEST_DEVICE),
+                )
+                query_grad, reference_grad = torch.autograd.grad(
+                    loss, (query, reference)
+                )
+                torch.testing.assert_close(loss, reference.new_tensor(0.2))
+                torch.testing.assert_close(
+                    query_grad, query.new_tensor([[0, 0.2]]), rtol=0.002, atol=0
+                )
+                torch.testing.assert_close(
+                    reference_grad,
+                    reference.new_tensor(
+                        [[-0.36, 0.48], [0, 0], [0.64, -0.48], [0, 0]]
+                    ),
+                    rtol=1e-12,
+                    atol=0,
+                )
+
+    def test_mined_double_dot_products_keep_inclusive_boundaries(self):
+        query = torch.tensor([[1.0]], device=TEST_DEVICE, requires_grad=True)
+        reference = torch.tensor(
+            [[0.8], [0.9], [0.900000001], [0.6], [0.5], [0.499999999]],
+            dtype=torch.float64,
+            device=TEST_DEVICE,
+            requires_grad=True,
+        )
+        anchors = torch.zeros(3, dtype=torch.long, device=TEST_DEVICE)
+        pairs = torch.arange(6, device=TEST_DEVICE)
+        loss = ThresholdConsistentMarginLoss(distance=DotProductSimilarity())(
+            query,
+            indices_tuple=(anchors, pairs[:3], anchors, pairs[3:]),
+            ref_emb=reference,
+        )
+        query_grad, reference_grad = torch.autograd.grad(loss, (query, reference))
+        torch.testing.assert_close(loss, reference.new_tensor(0.1))
+        torch.testing.assert_close(query_grad, query.new_tensor([[-0.3]]))
+        torch.testing.assert_close(
+            reference_grad,
+            reference.new_tensor([[-0.5], [-0.5], [0], [0.5], [0.5], [0]]),
+        )
+
     def test_no_margin_violations_produce_differentiable_zero(self):
         loss_func = ThresholdConsistentMarginLoss()
         for dtype in TEST_DTYPES:

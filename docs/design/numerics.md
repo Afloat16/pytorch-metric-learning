@@ -787,6 +787,17 @@ low-precision arithmetic. The output still follows the matrix dtype. Independent
 row-wise log-softmax references cover square and rectangular matrices, distance
 and similarity orientation, restricted pairs, and fractional Jaccard weights.
 
+## Threshold-consistent margin membership
+
+ThresholdConsistentMarginLoss chooses the comparison and accumulation dtype
+from the pairwise similarities. A float32 query can have float64 scores against
+a float64 reference. Narrowing these scores to float32 before comparison moved
+0.900000001 and 0.499999999 onto the inclusive default margins. With one true
+violation on each side, the two extra pairs doubled both denominators, halved
+the loss and gave gradients to references that should have been excluded.
+Converting the final scalar to float64 cannot repair a changed selection.
+Low-precision scores still accumulate in float32.
+
 ## Batch miner boundary masks
 
 BatchEasyHardMiner previously filled excluded entries with the largest or
