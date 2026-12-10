@@ -822,6 +822,19 @@ the opposite score direction; empty eligible sets keep a finite zero offset and
 retain their zero contribution. Low-precision losses retain float32 through the
 reducer rather than narrowing their weighted averages prematurely.
 
+## AngularMiner normalization reuse
+
+When the candidate triplet count reaches both input sizes, AngularMiner
+normalizes the query and reference matrices before gathering candidate triplets.
+Self-comparison reuses the normalized query matrix. Repeating
+normalization after each gather scaled its work with the triplet count, even
+though a row's normalization is independent of its triplet partners. Angle
+arithmetic, candidate order, repeated candidates, and per-anchor sampling stay
+unchanged. Sparse candidate sets retain the selected-row path: normalizing an
+entire large reference set for only a few supplied triplets adds unrelated work.
+Scalar geometric references cover self-comparison, separate references,
+restricted and repeated triplets, and small or zero embeddings.
+
 ## PNP penalties near zero
 
 Well-separated positives naturally produce very small soft negative ranks at

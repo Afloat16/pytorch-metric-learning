@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased AngularMiner performance
+
+- `AngularMiner` reuses normalized rows across dense candidate triplets and
+  retains selected-row normalization for sparse candidate sets. Mined indices
+  and their order are unchanged.
+
 - [3.0.5](3.0.5.md)
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)

@@ -178,6 +178,9 @@ miners.AngularMiner(alpha=20, *, distance=None, tuples_per_anchor=None)
   `alpha` of [AngularLoss](losses/angular_loss.md#angularloss).
 
 Embeddings are L2-normalized before angles are computed, as in AngularLoss.
+For dense candidate sets, each query and reference row is normalized once and
+self-comparison shares the normalized batch. If the number of candidate triplets
+is smaller than either input set, only selected rows are normalized.
 
 **Default distance**:
 
