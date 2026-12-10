@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased SmoothAP performance
+
+- `SmoothAPLoss` computes ranks only for eligible query-positive pairs, reducing
+  ranking storage from cubic to quadratic in batch size when samples per class
+  stay fixed. The positive and total ranks, self-positive convention, miner
+  weights, and reducer terms are preserved.
+
 - [3.0.5](3.0.5.md)
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)

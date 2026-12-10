@@ -822,6 +822,17 @@ the opposite score direction; empty eligible sets keep a finite zero offset and
 retain their zero contribution. Low-precision losses retain float32 through the
 reducer rather than narrowing their weighted averages prematurely.
 
+## SmoothAP positive ranks
+
+SmoothAP needs ranks only for positive targets of queries with another positive.
+Select those targets before constructing sigmoid comparisons. All batch entries
+remain ranking candidates, including singleton classes; only the target itself
+is excluded from its own rank. Store the resulting precision in a query-target
+matrix before the existing row reduction so low-precision summation, per-query
+miner weights, and reducer inputs retain their meaning. A matrix reference
+checks both positive and total ranks, asymmetric similarities, excluded singleton
+rows, and gradients through singleton negative candidates.
+
 ## PNP penalties near zero
 
 Well-separated positives naturally produce very small soft negative ranks at
