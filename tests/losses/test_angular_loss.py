@@ -145,3 +145,81 @@ class TestAngularLossMinedPairs(unittest.TestCase):
                     dtype,
                 )
                 self.assertGreater(loss.item(), 0)
+
+
+class TestAngularLossPrecision(unittest.TestCase):
+    def check_unit_batch(self, count, negative, alpha, score, dtype, scale):
+        anchor = [1.0] + [0.0] * (len(negative) - 1)
+        embeddings = torch.tensor(
+            [anchor] * count + [negative],
+            dtype=dtype,
+            device=TEST_DEVICE,
+            requires_grad=True,
+        )
+        labels = torch.tensor([0] * count + [1], device=TEST_DEVICE)
+        loss = AngularLoss(alpha=alpha)(embeddings, labels)
+        (gradient,) = torch.autograd.grad(loss * scale, embeddings)
+        tangent_squared = math.tan(math.radians(alpha)) ** 2
+        slope = 8 * tangent_squared * scale / (1 + math.exp(-score))
+        expected_gradient = torch.zeros_like(embeddings)
+        expected_gradient[:count, 1:] = embeddings.new_tensor(
+            [slope * coordinate / count for coordinate in negative[1:]]
+        )
+        expected_gradient[count] = embeddings.new_tensor(
+            [
+                slope * (axis - negative[0] * coordinate)
+                for axis, coordinate in zip(anchor, negative, strict=True)
+            ]
+        )
+        self.assertEqual(loss.dtype, dtype)
+        tolerance = 0.01 if dtype in helpers.LOW_PRECISION else 2e-5
+        torch.testing.assert_close(
+            loss,
+            embeddings.new_tensor(math.log1p(math.exp(score))),
+            rtol=tolerance,
+            atol=0,
+        )
+        torch.testing.assert_close(gradient, expected_gradient, rtol=tolerance, atol=0)
+
+    def test_default_angle_preserves_gradients_from_many_positive_pairs(self):
+        negative = [-0.75, 0.25, 0.25, 0.25, 0.5]
+        score = -2 - 8 * math.tan(math.radians(40)) ** 2
+        for dtype in (torch.float16, torch.bfloat16):
+            with self.subTest(dtype=dtype):
+                self.check_unit_batch(128, negative, 40, score, dtype, 1.0)
+
+    def test_angle_terms_can_cancel_before_large_scaling(self):
+        negative = [0.25, 0.25, 0.25, 0.25, 0.5, 0.5, 0.5]
+        for dtype, alpha in (
+            (torch.float16, 89.9),
+            (torch.bfloat16, 89),
+            (torch.float32, 89.999),
+            (torch.float64, 89.999),
+        ):
+            with self.subTest(dtype=dtype, alpha=alpha):
+                self.check_unit_batch(2, negative, alpha, -2, dtype, 0.001)
+
+    def test_cpu_autocast_preserves_separate_reference_gradients(self):
+        query = torch.tensor([[1.0, 0.0]], requires_grad=True)
+        reference = torch.tensor([[1.0, 0.0], [1.0, 4.0]], requires_grad=True)
+        norm = math.sqrt(17)
+        tangent_squared = math.tan(math.radians(55)) ** 2
+        score = 8 * tangent_squared / norm - 2 * (1 + tangent_squared)
+        slope = 8 * tangent_squared / (1 + math.exp(-score))
+        expected_query = query.new_tensor([[0, 2 * slope / norm]])
+        expected_reference = reference.new_tensor(
+            [[0, 2 * slope / norm], [16 * slope / norm**3, -4 * slope / norm**3]]
+        )
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            loss = AngularLoss(alpha=55)(
+                query,
+                torch.tensor([0]),
+                ref_emb=reference,
+                ref_labels=torch.tensor([0, 1]),
+            )
+        query_gradient, reference_gradient = torch.autograd.grad(
+            loss, (query, reference)
+        )
+        torch.testing.assert_close(loss, query.new_tensor(math.log1p(math.exp(score))))
+        torch.testing.assert_close(query_gradient, expected_query)
+        torch.testing.assert_close(reference_gradient, expected_reference)

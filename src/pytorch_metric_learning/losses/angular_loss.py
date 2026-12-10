@@ -34,15 +34,22 @@ class AngularLoss(BaseMetricLossFunction):
             embeddings, labels, ref_emb, ref_labels
         )
         reference_labels = _common.labels_required(reference_labels)
-        anchors = self.distance.normalize(embeddings[a1])
-        positives = self.distance.normalize(reference[p])
+        output_dtype = torch.promote_types(embeddings.dtype, reference.dtype)
+        dtype = _common.accumulation_dtype(output_dtype)
+        negatives = self.distance.normalize(reference).to(dtype)
+        queries = (
+            negatives
+            if ref_emb is None
+            else self.distance.normalize(embeddings).to(dtype)
+        )
+        anchors, positives = queries[a1], negatives[p]
         keep_mask = labels[a1].unsqueeze(1) != reference_labels.unsqueeze(0)
         sq_tan_alpha = math.tan(math.radians(self.alpha)) ** 2
         ap_dot = torch.sum(anchors * positives, dim=1, keepdim=True)
-        negatives = self.distance.normalize(reference)
-        ap_matmul_embeddings = (anchors + positives) @ negatives.t()
-        final_form = (4 * sq_tan_alpha * ap_matmul_embeddings) - (
-            2 * (1 + sq_tan_alpha) * ap_dot
-        )
+        with _common.without_autocast(embeddings):
+            ap_matmul_embeddings = (anchors + positives) @ negatives.t()
+        final_form = 2 * sq_tan_alpha * (2 * ap_matmul_embeddings - ap_dot) - 2 * ap_dot
         losses = _common.logsumexp(final_form, keep_mask=keep_mask, add_one=True)
-        return {"loss": {"losses": losses.squeeze(1), "indices": (a1, p)}}
+        return {
+            "loss": {"losses": losses.squeeze(1).to(output_dtype), "indices": (a1, p)}
+        }

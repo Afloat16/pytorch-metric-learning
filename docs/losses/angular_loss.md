@@ -27,6 +27,12 @@ returns only positive pairs still gives a loss. A pair without negatives
 contributes 0. With `ref_emb`, positives and negatives come from the reference
 set.
 
+Normalized float16 and bfloat16 rows are widened to float32 before gathering
+positive pairs. This keeps small pair gradients until they have accumulated
+over all uses of a row. The negative-score matrix product also runs outside
+autocast. The per-pair loss returned to the reducer keeps the promoted input
+dtype; its range still limits the values that can be represented.
+
 **Example**:
 
 ```python

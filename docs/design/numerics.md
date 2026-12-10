@@ -977,3 +977,21 @@ NormalizedSoftmax delegates class-weight normalization to a distance that alread
 normalizes its inputs. It normalizes weights explicitly only when that distance
 leaves inputs unnormalized. This removes a duplicate reduction and applies the
 documented epsilon once, including weights whose norms are below epsilon.
+
+## Angular loss pair gradients
+
+At the default angle of 40 degrees, 128 identical unit positives and one unit
+negative with cosine -0.75 give a loss near 0.000484. Its derivative through
+each of the 16,256 positive pairs is below the float16 rounding threshold.
+Accumulating after that rounding gave zero for every input gradient, including
+a negative derivative of about 0.001193 in the first coordinate. Widen the
+normalized rows before gathering pairs, so backward sums the pair contributions
+before narrowing them. The distance still owns normalization and its epsilon.
+
+Autocast is disabled around the negative-score matrix product so it cannot
+narrow the widened rows again. Group the two terms multiplied by tan squared
+before applying that factor. For identical positives and a negative with cosine
+0.25 they cancel exactly, leaving a score of -2. Scaling each term separately
+could instead erase the residual or produce a nonfinite score at large angles.
+The reducer still receives one term per positive pair in the promoted input
+dtype. Final losses and gradients remain subject to that dtype's range.

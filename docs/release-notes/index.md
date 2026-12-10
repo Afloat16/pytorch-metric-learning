@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+- AngularLoss preserves small low-precision pair gradients until they have
+  accumulated across a row, and combines cancelling angle terms before scaling.
+
+## Published releases
+
 - [3.0.5](3.0.5.md)
 - [3.0.4](3.0.4.md)
 - [3.0.3](3.0.3.md)
